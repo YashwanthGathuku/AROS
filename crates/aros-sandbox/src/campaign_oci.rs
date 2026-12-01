@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 
 use aros_types::{env_name, SandboxId, BINARY_NAME};
 
-use crate::oci::{ContainmentReport, ProbeOutcome};
+use crate::oci::{arm_gateway_isolation, remove_gateway_holder, ContainmentReport, ProbeOutcome};
 use crate::SandboxError;
 
 const TARGET_PORT: u16 = 18080;
@@ -288,6 +288,7 @@ fn probe_campaign_network(
 ) -> Result<ContainmentReport, SandboxError> {
     let image = resolve_probe_image(runtime)
         .ok_or_else(|| SandboxError::FailClosed("alpine/busybox probe image unavailable".into()))?;
+    let gateway_note = arm_gateway_isolation(runtime, network, &image, inspect_text);
     let preflight = probe_exec(
         runtime,
         network,
@@ -295,9 +296,9 @@ fn probe_campaign_network(
         &["sh", "-c", "command -v nc >/dev/null && command -v ping >/dev/null && command -v nslookup >/dev/null"],
     );
     if !preflight.is_some_and(|output| output.status.success()) {
-        return Err(SandboxError::FailClosed(
-            "campaign network probe tools are unavailable".into(),
-        ));
+        return Err(SandboxError::FailClosed(format!(
+            "campaign network probe tools are unavailable ({gateway_note})"
+        )));
     }
 
     let probe_target = format!("{BINARY_NAME}-probe-{}", SandboxId::new());
@@ -372,9 +373,10 @@ fn probe_campaign_network(
         host_gateway_probe: host_gateway,
         ipv6_bypass_probe: ipv6_bypass,
         packet_probes_ran: true,
-        notes: vec![format!(
-            "campaign-bound network={network}; probe_image={image}"
-        )],
+        notes: vec![
+            format!("campaign-bound network={network}; probe_image={image}"),
+            gateway_note,
+        ],
     })
 }
 
@@ -633,6 +635,7 @@ fn podman_reachable(runtime: &Path) -> bool {
 
 fn cleanup(runtime: &Path, container: &str, network: &str) {
     let _ = Command::new(runtime).args(["rm", "-f", container]).status();
+    remove_gateway_holder(runtime, network);
     let _ = Command::new(runtime)
         .args(["network", "rm", "-f", network])
         .status();

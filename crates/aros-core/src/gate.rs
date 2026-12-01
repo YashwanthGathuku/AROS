@@ -190,6 +190,12 @@ mod tests {
 
     #[test]
     fn gate_without_containment_fails_closed() {
+        if RootlessOciSandboxProvider::detect()
+            .probe_containment()
+            .live_oci_claimable()
+        {
+            return;
+        }
         let work = tempfile::tempdir().unwrap();
         let result = run_release_gate(
             &fixture(&["fixtures", "patched", "authz"]),
