@@ -14,7 +14,8 @@ Authoritative specifications:
 - [`docs/BUILD_STATUS.md`](docs/BUILD_STATUS.md)
 - [`docs/LOCAL_INSTALL_AND_FOREIGN_PROJECTS.md`](docs/LOCAL_INSTALL_AND_FOREIGN_PROJECTS.md) — local setup, foreign repositories, GitHub acquisition, and proposed operator UI
 - [`docs/V0_1_FOREIGN_PROJECT_VALIDATION.md`](docs/V0_1_FOREIGN_PROJECT_VALIDATION.md) — executed/source-inspected validation record and operator handoff
-- [`docs/research/session-2026-11-10.md`](docs/research/session-2026-11-10.md) — 2026-11-10 record, the later live OCI pass after the gateway drop (`04725de`), unwaived dycrpt stops, and the [next plan](docs/research/session-2026-11-10.md#next-plan). The [UI section](docs/research/session-2026-11-10.md#ui) lists the pages that exist.
+- [`docs/research/session-2026-11-10.md`](docs/research/session-2026-11-10.md) — 2026-11-10 record, the later live OCI pass after the gateway drop (`04725de`), unwaived dycrpt stops, the [next plan](docs/research/session-2026-11-10.md#next-plan), and the [next steps](docs/research/session-2026-11-10.md#next-steps). The [UI section](docs/research/session-2026-11-10.md#ui) lists the pages that exist.
+- [`docs/research/claude-bughunter.md`](docs/research/claude-bughunter.md) — how AROS runs compared with Claude-BugHunter. AROS is inspired by that project and does not reuse it.
 
 ## Architecture
 
@@ -227,7 +228,7 @@ command output are in
 
 Stay later, outside v0.1: gVisor, Firecracker, paid cloud inference as a requirement, a large historical corpus, a live web console, and public internet targets.
 
-The ordered next plan, including why a new dashboard is not the next build, is [Next plan](docs/research/session-2026-11-10.md#next-plan). Pages that already exist: `arosd` serves `ui/index.html` at `GET /`; `aros campaign board` writes `board.html`; `aros campaign providers` writes `provider.html`; a declared campaign writes `evidence-report.html`. Detail is in [UI](docs/research/session-2026-11-10.md#ui). None of those pages is a live console, and none of them authorizes a tool.
+The ordered next plan is [Next plan](docs/research/session-2026-11-10.md#next-plan). The commands and the host blocker are [Next steps](docs/research/session-2026-11-10.md#next-steps). How an AROS campaign differs from Claude-BugHunter is [claude-bughunter.md](docs/research/claude-bughunter.md). Pages that already exist: `arosd` serves `ui/index.html` at `GET /`; `aros campaign board` writes `board.html`; `aros campaign providers` writes `provider.html`; a declared campaign writes `evidence-report.html`. Detail is in [UI](docs/research/session-2026-11-10.md#ui). None of those pages is a live console, and none of them authorizes a tool.
 
 ## License
 
