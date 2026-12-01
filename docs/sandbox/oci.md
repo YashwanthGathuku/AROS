@@ -22,4 +22,6 @@ Before interpreting a network command failure as a deny, the probe image must pa
 
 `live_oci_claimable()` is true only when the runtime is present, the machine is reachable, the network is demonstrably internal, packet probes actually ran, and **all five tri-state outcomes are `proven`**. Compatibility boolean fields are never authoritative for security admission.
 
+When inspect names a gateway, AROS starts one holder container on that network and installs an nft INPUT drop for packets addressed to that address. The holder keeps the rootless bridge namespace up. Ping, TCP 22, and TCP 80 still decide the host-gateway dimension. Cleanup removes the holder before the network is removed.
+
 Tests do not pull probe images unless `AROS_OCI_PULL=1`. For the final release gate, run `AROS_REQUIRE_LIVE_OCI=1 ./scripts/acceptance.sh` after starting the Podman machine.

@@ -14,7 +14,7 @@ Authoritative specifications:
 - [`docs/BUILD_STATUS.md`](docs/BUILD_STATUS.md)
 - [`docs/LOCAL_INSTALL_AND_FOREIGN_PROJECTS.md`](docs/LOCAL_INSTALL_AND_FOREIGN_PROJECTS.md) — local setup, foreign repositories, GitHub acquisition, and proposed operator UI
 - [`docs/V0_1_FOREIGN_PROJECT_VALIDATION.md`](docs/V0_1_FOREIGN_PROJECT_VALIDATION.md) — executed/source-inspected validation record and operator handoff
-- [`docs/research/session-2026-11-10.md`](docs/research/session-2026-11-10.md) — 2026-11-10 record: acceptance script, live OCI gate failure, unwaived dycrpt stops, and the [next plan](docs/research/session-2026-11-10.md#next-plan). The [UI section](docs/research/session-2026-11-10.md#ui) lists the pages that exist.
+- [`docs/research/session-2026-11-10.md`](docs/research/session-2026-11-10.md) — 2026-11-10 record, the later live OCI pass after the gateway drop (`04725de`), unwaived dycrpt stops, and the [next plan](docs/research/session-2026-11-10.md#next-plan). The [UI section](docs/research/session-2026-11-10.md#ui) lists the pages that exist.
 
 ## Architecture
 
@@ -217,8 +217,8 @@ What is next, in the order that still blocks a release. Detail and the
 command output are in
 [`docs/research/session-2026-11-10.md`](docs/research/session-2026-11-10.md).
 
-1. `v0.1.0-mvp` stays blocked. Automatable acceptance passed. The script did not claim live OCI. The pinned dycrpt campaigns did not enter a container.
-2. `AROS_REQUIRE_LIVE_OCI=1 ./scripts/acceptance.sh` was run and failed: `host_gateway_probe` is `failed` because gateway `10.89.1.1` answers ping. A repeat doctor matched that result. The probe stays as written. The contained generator stays blocked while `live_oci_claimable` is false.
+1. `v0.1.0-mvp` stays blocked. The live-flag script that includes `04725de` exited 0 and reported all five probes proven. No campaign has entered `exec_generator`. The pinned dycrpt campaigns did not enter a container.
+2. `AROS_REQUIRE_LIVE_OCI=1 ./scripts/acceptance.sh` exited 0 in 3718.43s. The doctor note was `host gateway drop installed for 10.89.2.1`. Ping, TCP 22, and TCP 80 are unchanged. An earlier run on `0fcfad2` failed because gateway `10.89.1.1` answered ping.
 3. A contained generator run for a toolchain the image can reproduce. The current dycrpt pin stops on `stable-x86_64-pc-windows-gnu`. The harness also needs cargo, which the default Python image and an internal network do not provide. Do not waive that check.
 4. Hour-scale coverage and the other crush oracles, after a contained run of untrusted bytes. The 120-second class budget is not that run.
 5. Each of the remaining 64 MST-wi relations only with a vulnerable fixture and a patched twin.
