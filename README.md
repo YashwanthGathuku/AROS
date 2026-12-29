@@ -331,11 +331,19 @@ Run `52621839436` on the merge to `main` passed Python. Rust got past the
 three `aros-api` tests, then failed four `aros-core` tests. An absolute
 Unix path such as `/tmp/case` was compared as `tmp/case`, so a hunt whose
 scope named that directory was rejected. `target_is_location` keeps the
-leading slash. The two live dycrpt tests assumed a finding from pin
-`e4e200a`. On a host that is not Windows GNU the engine returns
-`environment_mismatch` and no finding, and those tests now skip with that
-reason. The pin stays `e4e200a`. The GitHub run after this fix is not
-observed yet.
+leading slash. The two live dycrpt tests assumed a finding from a Windows
+GNU toolchain pin. On any other host the engine returns
+`environment_mismatch` and no finding, and those tests skip with that
+reason. Merging `fix/launch-audit-2026-10-27` moved the live checkout and
+the campaign `revision_pin` to
+`caf26817ce262946efa1958bca49cab341d64b32`, which is `e4e200a` plus a
+plain `stable` channel. The earlier unwaived measurement of `e4e200a`
+stays the recorded `environment_mismatch` result. On this host
+`cargo test -p aros-core --lib dycrpt_` passed 4 tests in 139.86s,
+including both live adapters at that pin, and
+`cargo test -p aros-types --lib shipped_replay` passed. That was not
+`cargo test --workspace`. The GitHub run after this fix is not observed
+yet.
 
 An earlier run, `52597052122` on `66d970d`, failed the branding-literal
 gate and `clippy::question_mark` in `pddl.rs`. Those two causes were fixed

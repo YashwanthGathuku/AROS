@@ -324,7 +324,7 @@ mod tests {
         assert_eq!(spec.oracle.r#match.as_deref(), Some("REPLAY_ACCEPTED"));
         assert_eq!(
             spec.target.as_ref().unwrap().revision_pin,
-            "e4e200ad71bda9ef81ea0bfa4c6e427dc9d7d82c"
+            "caf26817ce262946efa1958bca49cab341d64b32"
         );
     }
 

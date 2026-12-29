@@ -3605,7 +3605,7 @@ mod tests {
         let report = fs::read_to_string(out.declared.report_path.as_ref().unwrap()).unwrap();
         assert!(report.contains("dycrpt-skipped-key-dos"), "{report}");
         assert!(
-            report.contains("e4e200ad71bda9ef81ea0bfa4c6e427dc9d7d82c"),
+            report.contains("caf26817ce262946efa1958bca49cab341d64b32"),
             "{report}"
         );
         assert!(report.contains("primary:InvariantHolds"), "{report}");
