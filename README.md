@@ -224,7 +224,7 @@ command output are in
 4. Hour-scale coverage and the other crush oracles, after a contained run of untrusted bytes. The 120-second class budget is not that run.
 5. Each of the remaining 62 MST-wi relations only with a vulnerable fixture and a patched twin. Fourteen are in the catalog, including `http-mr-extra-slash` and `http-mr-missing-prefix`.
 6. A host `numbat` binary can be tested against the loopback plan. The correlation id stays off argv. `aros campaign providers` already writes a static page. That page is not a live console.
-7. `apply_failure_memory` may reorder a plan. Rust still authorizes. GitHub run `52597052122` on `66d970d` failed the branding-literal gate and `clippy::question_mark`. Those two causes are fixed locally. The next run is not observed yet.
+7. `apply_failure_memory` may reorder a plan. Rust still authorizes. GitHub run `52606665299` on `cd77f75` passed Python and failed three `aros-api` tests because the independent verifier was not found from the nested test path. That lookup now walks parent directories. The next run is not observed yet.
 
 Stay later, outside v0.1: gVisor, Firecracker, paid cloud inference as a requirement, a large historical corpus, a live web console, and public internet targets.
 

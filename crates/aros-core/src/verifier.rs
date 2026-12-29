@@ -126,6 +126,30 @@ pub fn verifier_bin_present() -> bool {
     resolve_verifier_bin().is_some()
 }
 
+fn named_verifier(dir: &Path) -> Option<PathBuf> {
+    let plain = dir.join(VERIFIER_NAME);
+    if plain.is_file() {
+        return Some(plain);
+    }
+    let exe = dir.join(format!("{VERIFIER_NAME}.exe"));
+    exe.is_file().then_some(exe)
+}
+
+/// `cargo test` on newer stable places a unit-test executable under
+/// `target/<profile>/build/<pkg>/<hash>/out/`. The verifier binary stays in
+/// `target/<profile>/`. Two parents are not enough to reach it.
+fn verifier_near(start: &Path) -> Option<PathBuf> {
+    let mut dir = start.parent().map(Path::to_path_buf);
+    for _ in 0..8 {
+        let current = dir?;
+        if let Some(found) = named_verifier(&current) {
+            return Some(found);
+        }
+        dir = current.parent().map(Path::to_path_buf);
+    }
+    None
+}
+
 fn resolve_verifier_bin() -> Option<PathBuf> {
     if let Ok(explicit) = std::env::var(env_name("VERIFIER")) {
         let path = PathBuf::from(explicit);
@@ -142,34 +166,12 @@ fn resolve_verifier_bin() -> Option<PathBuf> {
         }
     }
     if let Ok(current) = std::env::current_exe() {
-        let mut dirs = Vec::new();
-        if let Some(dir) = current.parent() {
-            dirs.push(dir.to_path_buf());
-            if let Some(parent) = dir.parent() {
-                dirs.push(parent.to_path_buf());
-            }
-        }
-        for dir in dirs {
-            let plain = dir.join(VERIFIER_NAME);
-            if plain.is_file() {
-                return Some(plain);
-            }
-            let exe = dir.join(format!("{VERIFIER_NAME}.exe"));
-            if exe.is_file() {
-                return Some(exe);
-            }
+        if let Some(found) = verifier_near(&current) {
+            return Some(found);
         }
     }
-    std::env::var_os("PATH").and_then(|paths| {
-        std::env::split_paths(&paths).find_map(|dir| {
-            let plain = dir.join(VERIFIER_NAME);
-            if plain.is_file() {
-                return Some(plain);
-            }
-            let exe = dir.join(format!("{VERIFIER_NAME}.exe"));
-            exe.is_file().then_some(exe)
-        })
-    })
+    std::env::var_os("PATH")
+        .and_then(|paths| std::env::split_paths(&paths).find_map(|dir| named_verifier(&dir)))
 }
 
 /// Production verifier invocation with a hard wall-clock deadline. There is no
@@ -465,6 +467,23 @@ mod tests {
     fn unknown_verifier_fields_are_rejected() {
         let json = r#"{"claim":"x","snapshot_id":"s","oracle_contract":"o","invariant":"i","replay":null,"attacker_notes":"secret"}"#;
         assert!(serde_json::from_str::<VerifierInput>(json).is_err());
+    }
+
+    #[test]
+    fn verifier_is_found_above_a_nested_build_out_dir() {
+        let root = tempfile::tempdir().unwrap();
+        let profile = root.path().join("debug");
+        let nested = profile
+            .join("build")
+            .join("aros-api")
+            .join("abc")
+            .join("out");
+        fs::create_dir_all(&nested).unwrap();
+        let bin = profile.join(VERIFIER_NAME);
+        fs::write(&bin, b"verifier").unwrap();
+        let exe = nested.join("aros_api-abc");
+        fs::write(&exe, b"test").unwrap();
+        assert_eq!(verifier_near(&exe), Some(bin));
     }
 
     #[test]
