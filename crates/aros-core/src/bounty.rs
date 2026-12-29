@@ -667,6 +667,10 @@ fn user_path_subject(path: &str) -> Option<&str> {
 
 fn target_is_location(target: &Path, location: &str) -> Result<bool, BountyError> {
     let raw = target.to_string_lossy().replace('\\', "/");
+    // An absolute Unix path starts with an empty split segment. Dropping that
+    // segment turned `/tmp/case` into `tmp/case`, so it never matched the
+    // in-scope asset on Linux.
+    let absolute = raw.starts_with('/');
     let mut parts = Vec::new();
     for part in raw.split('/') {
         if part.is_empty() || part == "." {
@@ -682,7 +686,10 @@ fn target_is_location(target: &Path, location: &str) -> Result<bool, BountyError
         }
         parts.push(part);
     }
-    let normalized = parts.join("/");
+    let mut normalized = parts.join("/");
+    if absolute {
+        normalized.insert(0, '/');
+    }
     Ok(normalized == location || normalized.ends_with(&format!("/{location}")))
 }
 
@@ -1380,6 +1387,19 @@ mod tests {
                 "in_scope": [{{"kind": "local_tree", "value": "{location}"}}]
             }}"#
         )
+    }
+
+    #[test]
+    fn absolute_unix_target_matches_the_in_scope_path() {
+        let matched =
+            target_is_location(Path::new("/tmp/aros-hunt/case"), "/tmp/aros-hunt/case").unwrap();
+        assert!(matched);
+        let relative = target_is_location(
+            Path::new("/repo/fixtures/vulnerable/authz"),
+            "fixtures/vulnerable/authz",
+        )
+        .unwrap();
+        assert!(relative);
     }
 
     #[test]

@@ -3486,6 +3486,16 @@ mod tests {
         assert!(!out.finding.as_ref().unwrap().verified);
     }
 
+    fn skip_pinned_dycrpt_on_this_host(target: &Path) -> bool {
+        // Waived tests take the uncontained path, so the second flag is false.
+        // A Windows GNU pin is a real run on that host and a skip everywhere else.
+        if let Some(reason) = environment_mismatch(target, false) {
+            eprintln!("skip dycrpt live adapter: {reason}");
+            return true;
+        }
+        false
+    }
+
     fn checkout_pinned_dycrpt(dest: &Path) -> bool {
         const PIN: &str = "e4e200ad71bda9ef81ea0bfa4c6e427dc9d7d82c";
         const URL: &str = "https://github.com/YashwanthGathuku/dycrpt.git";
@@ -3533,6 +3543,9 @@ mod tests {
             eprintln!("skip dycrpt live adapter: pinned checkout failed");
             return;
         }
+        if skip_pinned_dycrpt_on_this_host(target.path()) {
+            return;
+        }
         let work = tempfile::tempdir().unwrap();
         let mut spec =
             load_campaign_file(&repo_campaign("dycrpt-replay-resistance.campaign.json")).unwrap();
@@ -3560,6 +3573,9 @@ mod tests {
         let target = tempfile::tempdir().unwrap();
         if !checkout_pinned_dycrpt(target.path()) {
             eprintln!("skip dycrpt live adapter: pinned checkout failed");
+            return;
+        }
+        if skip_pinned_dycrpt_on_this_host(target.path()) {
             return;
         }
         let work = tempfile::tempdir().unwrap();

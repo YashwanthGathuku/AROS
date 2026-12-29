@@ -325,7 +325,17 @@ binary is absent. Locally, `verifier_is_found_above_a_nested_build_out_dir`
 passed, and those three campaigns passed (authz 4.30s, path 2.88s,
 registry round trip 2.83s). `cargo clippy -p aros-core --lib --all-features -- -D warnings`
 passed. That was not `cargo clippy --workspace` and not
-`cargo test --workspace`. The GitHub run for `9d11e2f` is not observed yet.
+`cargo test --workspace`.
+
+Run `52621839436` on the merge to `main` passed Python. Rust got past the
+three `aros-api` tests, then failed four `aros-core` tests. An absolute
+Unix path such as `/tmp/case` was compared as `tmp/case`, so a hunt whose
+scope named that directory was rejected. `target_is_location` keeps the
+leading slash. The two live dycrpt tests assumed a finding from pin
+`e4e200a`. On a host that is not Windows GNU the engine returns
+`environment_mismatch` and no finding, and those tests now skip with that
+reason. The pin stays `e4e200a`. The GitHub run after this fix is not
+observed yet.
 
 An earlier run, `52597052122` on `66d970d`, failed the branding-literal
 gate and `clippy::question_mark` in `pddl.rs`. Those two causes were fixed
