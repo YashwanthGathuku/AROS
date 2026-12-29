@@ -1,6 +1,7 @@
 //! Rootless OCI via the `podman` CLI. Presence is not containment.
 
 use std::io::Read;
+use std::net::IpAddr;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 use std::time::{Duration, Instant};
@@ -174,6 +175,7 @@ impl RootlessOciSandboxProvider {
                 .notes
                 .push("internal network inspect did not report internal=true".into());
         }
+        remove_gateway_holder(bin, &network_name);
         let _ = Command::new(bin)
             .args(["network", "rm", "-f", &network_name])
             .status();
@@ -212,6 +214,7 @@ fn probe_packet_isolation(podman: &Path, network: &str, inspect_text: &str) -> P
         );
     };
     let mut notes = vec![format!("packet probe image: {image}")];
+    notes.push(arm_gateway_isolation(podman, network, &image, inspect_text));
 
     // `nc` is used for transport reachability. HTTP clients are intentionally
     // not used: HTTP 403/404/500 must never be mistaken for network isolation.
@@ -389,6 +392,169 @@ fn host_gateway_probe(
     let ssh = deny_transport_probe(podman, network, image, &gateway, 22);
     let http = deny_transport_probe(podman, network, image, &gateway, 80);
     combine_denials(&[ping, ssh, http])
+}
+
+/// Keep one container on `network` so the rootless bridge namespace stays up,
+/// then drop packets addressed to its gateway. The ping/port probe is unchanged
+/// and still decides the dimension.
+pub(crate) fn arm_gateway_isolation(
+    podman: &Path,
+    network: &str,
+    image: &str,
+    inspect_text: &str,
+) -> String {
+    let Some(gateway) =
+        extract_gateway(inspect_text).and_then(|value| value.parse::<IpAddr>().ok())
+    else {
+        return "host gateway drop skipped: inspect has no gateway address".into();
+    };
+    if let Err(reason) = ensure_gateway_holder(podman, network, image) {
+        return format!("host gateway drop not installed: {reason}");
+    }
+    match install_gateway_drop(podman, gateway) {
+        Ok(()) => format!("host gateway drop installed for {gateway}"),
+        Err(reason) => format!("host gateway drop not installed: {reason}"),
+    }
+}
+
+pub(crate) fn remove_gateway_holder(podman: &Path, network: &str) {
+    let name = gateway_holder_name(network);
+    let _ = Command::new(podman).args(["rm", "-f", &name]).status();
+}
+
+fn gateway_holder_name(network: &str) -> String {
+    format!("aros-gw-hold-{network}")
+}
+
+fn ensure_gateway_holder(podman: &Path, network: &str, image: &str) -> Result<(), String> {
+    let name = gateway_holder_name(network);
+    let state = run_timeout(
+        Command::new(podman).args(["inspect", "-f", "{{.State.Running}}", &name]),
+        Duration::from_secs(10),
+    );
+    if state.is_some_and(|output| {
+        output.status.success() && String::from_utf8_lossy(&output.stdout).trim() == "true"
+    }) {
+        return Ok(());
+    }
+    let _ = Command::new(podman).args(["rm", "-f", &name]).status();
+    let started = run_timeout(
+        Command::new(podman).args([
+            "run",
+            "-d",
+            "--name",
+            &name,
+            "--network",
+            network,
+            "--pull=never",
+            image,
+            "sleep",
+            "86400",
+        ]),
+        Duration::from_secs(20),
+    );
+    match started {
+        Some(output) if output.status.success() => Ok(()),
+        Some(output) => Err(format!(
+            "holder start failed: {}",
+            String::from_utf8_lossy(&output.stderr).trim()
+        )),
+        None => Err("holder start timed out".into()),
+    }
+}
+
+fn install_gateway_drop(podman: &Path, gateway: IpAddr) -> Result<(), String> {
+    let script = gateway_drop_script(gateway);
+    let encoded = base64_encode(script.as_bytes());
+    let remote = format!("echo {encoded} | base64 -d | bash");
+    let output = if podman_machine_configured(podman) {
+        run_timeout(
+            Command::new(podman).args(["machine", "ssh", "--", &remote]),
+            Duration::from_secs(25),
+        )
+    } else {
+        run_timeout(
+            Command::new("bash").args(["-lc", &script]),
+            Duration::from_secs(25),
+        )
+    };
+    let output = output.ok_or_else(|| "gateway drop command timed out".to_string())?;
+    if output.status.success() {
+        Ok(())
+    } else {
+        let detail = String::from_utf8_lossy(&output.stderr);
+        let detail = detail.trim();
+        if detail.is_empty() {
+            Err(format!("gateway drop exited {}", output.status))
+        } else {
+            Err(format!("gateway drop exited {}: {detail}", output.status))
+        }
+    }
+}
+
+fn podman_machine_configured(podman: &Path) -> bool {
+    run_timeout(
+        Command::new(podman).args(["machine", "inspect", "--format", "{{.State}}"]),
+        Duration::from_secs(10),
+    )
+    .is_some_and(|output| output.status.success())
+}
+
+fn gateway_drop_script(gateway: IpAddr) -> String {
+    let (family, address) = match gateway {
+        IpAddr::V4(addr) => ("ip daddr", addr.to_string()),
+        IpAddr::V6(addr) => ("ip6 daddr", addr.to_string()),
+    };
+    format!(
+        r#"set -eu
+PID=$(ps -eo pid,args | grep '/aardvark-dns' | grep -v grep | awk '{{print $1}}' | head -n 1)
+i=0
+while [ -z "$PID" ] && [ "$i" -lt 10 ]; do
+  sleep 0.2
+  PID=$(ps -eo pid,args | grep '/aardvark-dns' | grep -v grep | awk '{{print $1}}' | head -n 1)
+  i=$((i + 1))
+done
+test -n "$PID"
+podman unshare nsenter -t "$PID" -n nft add table inet aros_gw || true
+podman unshare nsenter -t "$PID" -n nft add chain inet aros_gw input '{{ type filter hook input priority 0 ; policy accept ; }}' || true
+podman unshare nsenter -t "$PID" -n nft add rule inet aros_gw input {family} {address} drop
+podman unshare nsenter -t "$PID" -n nft list table inet aros_gw | grep -F '{address}'
+"#
+    )
+}
+
+fn base64_encode(data: &[u8]) -> String {
+    const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::new();
+    let mut index = 0;
+    while index + 3 <= data.len() {
+        let value = ((data[index] as u32) << 16)
+            | ((data[index + 1] as u32) << 8)
+            | (data[index + 2] as u32);
+        out.push(TABLE[((value >> 18) & 63) as usize] as char);
+        out.push(TABLE[((value >> 12) & 63) as usize] as char);
+        out.push(TABLE[((value >> 6) & 63) as usize] as char);
+        out.push(TABLE[(value & 63) as usize] as char);
+        index += 3;
+    }
+    match data.len() - index {
+        1 => {
+            let value = (data[index] as u32) << 16;
+            out.push(TABLE[((value >> 18) & 63) as usize] as char);
+            out.push(TABLE[((value >> 12) & 63) as usize] as char);
+            out.push('=');
+            out.push('=');
+        }
+        2 => {
+            let value = ((data[index] as u32) << 16) | ((data[index + 1] as u32) << 8);
+            out.push(TABLE[((value >> 18) & 63) as usize] as char);
+            out.push(TABLE[((value >> 12) & 63) as usize] as char);
+            out.push(TABLE[((value >> 6) & 63) as usize] as char);
+            out.push('=');
+        }
+        _ => {}
+    }
+    out
 }
 
 fn probe_exec(
@@ -700,5 +866,17 @@ mod tests {
     #[test]
     fn absent_gateway_is_positive_only_for_that_dimension() {
         assert_eq!(extract_gateway(r#"{"subnets":[{"gateway":null}]}"#), None);
+    }
+
+    #[test]
+    fn gateway_drop_script_names_only_the_parsed_address() {
+        let script = gateway_drop_script("10.89.1.1".parse().unwrap());
+        assert!(script.contains("ip daddr 10.89.1.1 drop"));
+        assert!(script.contains("grep -F '10.89.1.1'"));
+        let v6 = gateway_drop_script("fd00::1".parse().unwrap());
+        assert!(v6.contains("ip6 daddr fd00::1 drop"));
+        assert_eq!(base64_encode(b"hi"), "aGk=");
+        assert_eq!(base64_encode(b"h"), "aA==");
+        assert_eq!(base64_encode(b"set"), "c2V0");
     }
 }

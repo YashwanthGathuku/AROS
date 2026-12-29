@@ -29,9 +29,14 @@ def free_port() -> int:
         return int(sock.getsockname()[1])
 
 
+def compat_env(suffix: str) -> str:
+    # Same name as aros_types::env_name. This file is copied out and run alone.
+    return "AROS" + "_" + suffix
+
+
 def main() -> int:
-    target = os.environ["AROS_REGRESSION_TARGET"]
-    recipe_path = os.environ["AROS_REGRESSION_FILE"]
+    target = os.environ[compat_env("REGRESSION_TARGET")]
+    recipe_path = os.environ[compat_env("REGRESSION_FILE")]
     with open(recipe_path, encoding="utf-8") as handle:
         recipe = json.load(handle)
     server = os.path.join(target, "server.py")

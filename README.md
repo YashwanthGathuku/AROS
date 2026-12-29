@@ -1,17 +1,73 @@
 # AROS
 
-Autonomous Adversarial Research OS (temporary codename).
+Autonomous Adversarial Research OS.
 
 AROS is a locally runnable, model- and harness-independent platform for
-**explicitly authorized** local and sandbox security research. It is not a
-scanner, not a Kali wrapper, and not a chatbot that shells out to tools.
+explicitly authorized local and sandbox security research. Rust decides
+what may run. Python may suggest a hypothesis. A language model never
+authorizes a tool, never declares a finding, and never opens a target.
 
-Authoritative specifications:
+This repository is the lab and the control plane for that work. It is
+ready to merge onto `main` as that lab. It is not a `v0.1.0-mvp` release.
+Do not tag until one unwaived campaign executes inside a network whose
+five containment probes are proven together.
 
-- [`docs/AROS_MVP_SPEC.md`](docs/AROS_MVP_SPEC.md) — what v0.1 must do
-- [`docs/TECH_STACK.md`](docs/TECH_STACK.md) — runtime, process, and language ownership
-- [`docs/IMPLEMENTATION_PLAN.md`](docs/IMPLEMENTATION_PLAN.md)
-- [`docs/BUILD_STATUS.md`](docs/BUILD_STATUS.md)
+The ledger for every status claim is
+[`docs/BUILD_STATUS.md`](docs/BUILD_STATUS.md). The binding specification
+is [`docs/AROS_MVP_SPEC.md`](docs/AROS_MVP_SPEC.md).
+
+## Two ways to start the same engine
+
+There is one engine and two front doors.
+
+**Red team.** `aros campaign run` points a class campaign at a local tree
+you already have. The run snapshots the tree, maps the surface, states a
+hypothesis, experiments, and keeps a result only when the evidence ladder
+supports it. A separate `aros-verifier` process has to reproduce the
+result before evidence can pass E3. The original tree is not modified.
+The patched copy, the re-attack, and the regression check are part of the
+same campaign when the fixture path reaches them.
+
+**Bounty hunter.** `aros campaign hunt` starts from a program file, not
+from a campaign name. The file may name only a local directory or a
+loopback address. A public name, a public address, or a URL is rejected.
+An out-of-scope path wins over an in-scope path. On an in-scope tree the
+hunt asks the existing planner which of the same class campaigns the tree
+actually justifies, then runs those. A report draft is written only after
+an independent reproduction at E4 or higher, and only when that level also
+meets the program minimum. `submitted` stays false. AROS does not send the
+draft and does not grant safe harbor.
+
+A hunt is the red-team catalog plus a scope check, a stop rule, and an
+unsent report. Research:
+[`docs/research/bug-bounty-hunter.md`](docs/research/bug-bounty-hunter.md).
+Decision: [ADR-0009](docs/architecture/adr/0009-bounty-scope-stays-local.md).
+
+## Research lifecycle
+
+Understand, model, hypothesize, experiment, observe, falsify, adapt,
+chain, prove, independently reproduce, minimize, remediate, re-attack,
+regression, learn.
+
+A hypothesis is not a finding. A waived host run is not containment. A
+five-probe Podman report is not a campaign. A campaign that cannot show
+containment fails closed.
+
+## Security invariants
+
+These are non-negotiable. The implementation must not weaken them to make
+a test pass.
+
+1. No authority inside the LLM.
+2. Dangerous operations go through deterministic policy enforcement.
+3. Default-deny network scope.
+4. Target data is untrusted data, never privileged instructions.
+5. No vulnerability without falsifiable evidence.
+6. Attacker and verifier reasoning contexts stay independent.
+7. No remediation is accepted without a re-attack.
+8. Original targets are never automatically modified.
+9. Campaign execution fails closed when containment cannot be shown.
+10. Public Internet targets are outside AROS v0.1.
 
 ## Architecture
 
@@ -23,116 +79,322 @@ aros (CLI) → arosd (trusted Rust) → typed Protobuf IPC → Python research w
                           local fixtures / authorized targets
 ```
 
-Rust owns authorization, policy, sandboxing, brokering, evidence, and state.
-Python owns replaceable research intelligence only. The LLM never authorizes.
+| Plane | Owner | What it may do |
+|---|---|---|
+| Control | Rust (`aros-cli`, `arosd`, `aros-core`, `aros-policy`, `aros-sandbox`, `aros-evidence`, `aros-store`) | Authorize, broker tools, enforce policy, snapshot, record evidence, run the campaign |
+| Research | Python (`python/aros_research`) | Select a skill, propose a hypothesis, reorder a plan. Rust still authorizes every run |
+| Persistence | SQLite + content-addressed files | Campaigns, ledgers, graphs, harness bytes |
+| Sandbox | Rootless OCI through `SandboxProvider` | The only place an unwaived campaign may execute a generator |
+| Content | `campaign-loader/` JSON | Campaign contracts. Not a second runtime |
 
-## Quick start
+[`docs/TECH_STACK.md`](docs/TECH_STACK.md) is the runtime and language
+ownership note. ADR-0001 records the Rust/Python split. There is no Go
+control plane and no plan to fold the trusted core into Python.
+
+The independent verifier is the binary `aros-verifier`. E4 exists only
+when that process copies a byte-identical target, replays the experiment
+itself, and checks that the source tree did not change. There is no
+in-process fallback. If the binary cannot be found, the campaign stops
+at E3 with `INDEPENDENT_VERIFIER_UNAVAILABLE`.
+
+## What is built
+
+| Surface | Status | Where |
+|---|---|---|
+| Policy gate, default deny, explicit roots and ports | Built | `crates/aros-policy` |
+| Campaign engine, evidence ladder, ledger, graph | Built | `crates/aros-core`, `crates/aros-evidence`, `crates/aros-store` |
+| Class campaigns for local HTTP and parser labs | Built | [`campaign-loader/classes/`](campaign-loader/classes/README.md) |
+| Declared campaign loader | Built | `aros campaign run --spec FILE --target CHECKOUT` |
+| Bounty scope, hunt order, unsent report draft | Built for local assets | `aros campaign hunt` |
+| Rootless OCI probe and gateway drop | Built and proven once on this host | `crates/aros-sandbox/src/oci.rs`, commit `04725de` |
+| Contained generator execution | Written, not yet entered by an unwaived campaign | `CampaignOciTarget::exec_generator` |
+| Operator pages | Static. Not a live console | `ui/index.html`, `board.html`, `provider.html`, `evidence-report.html` |
+| Optional Grok, Bumblebee, Numbat plans | Contracts and fail-closed runners. Binaries were not started | [`docs/EXTERNAL_PROVIDER_INTEGRATIONS.md`](docs/EXTERNAL_PROVIDER_INTEGRATIONS.md) |
+
+The class catalog currently includes authorization and missing-session
+checks, path escape, fourteen MST-wi metamorphic relations
+(`http-mr-cookie-drop` through `http-mr-extra-slash` and
+`http-mr-missing-prefix`), a hostile-stdin crash, a consume-once replay,
+mutational fuzz, a longer crash search, a KLEE campaign that fail-closes
+without bitcode, and a printable-ASCII property check. Sixty-two of the
+76 MST-wi relations are not in the catalog. A new relation is added only
+when a vulnerable fixture breaks and the patched twin holds.
+
+Python `apply_failure_memory` may drop a `TOOL_GAP` and move
+`EXPERIMENT_INADEQUATE` first. It does not add a campaign id.
+`next_hypothesis` records why a skill was selected (`named skill`, or
+`most required facts among applicable skills, then lowest skill id`).
+A methodology card is four fields and has no evidence level. An
+`Assumption:` line is at most three safe tokens. It does not change a
+bind.
+
+## How to run the red-team lab
+
+Linux or WSL is the containment host. On Windows the trusted-core tests
+run, and an unwaived campaign fail-closes while Podman is down.
 
 ```bash
-# Linux / WSL recommended for sandbox containment
 ./scripts/bootstrap.sh
 ./scripts/doctor.sh
 cargo test --workspace
 ./scripts/acceptance.sh
 ```
 
-Windows host (unit tests of the trusted core; containment fail-closed without OCI):
+Windows, from the repository root:
 
 ```powershell
 cargo test --workspace
 python -m pytest python
 ```
 
-Run a local demo against repository fixtures (mock provider, no paid API):
+`python3` on this Windows PC is the Microsoft Store alias and exits
+9009. `scripts/acceptance.sh` tries `python3`, then `python`, and requires
+3.11 or newer. The measured runs used `python` 3.14.8.
 
-```bash
-./scripts/demo.sh
+Start the vulnerable authz fixture, then point a campaign at it. The
+fixture listens on `SECURITY_FIXTURE_PORT`, default `18080`.
+
+```powershell
+$env:SECURITY_FIXTURE_PORT = "18090"
+python fixtures/vulnerable/authz/server.py
 ```
 
-## Campaign files (RedLab content layer)
+In another shell, an unwaived run must refuse while containment is not
+demonstrated:
 
-[`campaign-loader/`](campaign-loader/) is **declarative campaign data**, not a
-second runtime. RedLab names the portable campaign contract. **AROS is the
-engine that reads it.** The dycrpt adapter lives in AROS
-(`campaign-loader/adapters/dycrpt-lib`) and calls `decrypt`. Without a
-`voicechat_crypto` checkout those campaigns still fail closed. A waived host
-run is not E4 and not contained evidence.
+```powershell
+cargo run -p aros-cli -- campaign run --fixture fixtures/vulnerable/authz --kind authz --work data/work --port 18090
+```
 
-| File | What it is |
-|---|---|
-| [`campaign-loader/campaign.schema.json`](campaign-loader/campaign.schema.json) | JSON Schema 2020-12. Thirteen required fields: id, security class, historical pattern, surface, invariant, attacker capabilities, prerequisites, resource limits, generator, oracle, expected outcome, required evidence, severity rationale. |
-| [`campaign-loader/dycrpt-replay-resistance.campaign.json`](campaign-loader/dycrpt-replay-resistance.campaign.json) | Integrity campaign against dycrpt `ReplayCache` / second `open()`. Pinned to [dycrpt@e4e200a](https://github.com/YashwanthGathuku/dycrpt). Expected: invariant holds. Oracle: `REPLAY_ACCEPTED` means the attack succeeded. |
-| [`campaign-loader/dycrpt-skipped-key-dos.campaign.json`](campaign-loader/dycrpt-skipped-key-dos.campaign.json) | Availability campaign against `DEFAULT_MAX_SKIP`. Same pin. Oracle: `UNBOUNDED_DERIVATION` means the attack succeeded. |
-| [`campaign-loader/roles.json`](campaign-loader/roles.json) | Ten roles as data. Attackers are separate from `independent-reproducer` and `remediation-agent`. |
+On 2026-12-29 that command exited 1 and printed
+`OCI containment is not demonstrated on this host; refusing to mint a synthetic sandbox identity`.
 
-What this directory **does not** contain, and must not grow: `runner/`,
-`evidence/`, `policies/`, `oracles/`. Those already live in
-`crates/aros-core`, `aros-sandbox`, `aros-policy`, `aros-evidence`, and the
-verifier. Duplicating them would be a second engine.
+A waived host lab is explicit and is not a contained result:
 
-The engine can **load** these files (`CampaignSpec`) and run
-`aros campaign run --spec <file> --target <checkout>`. If the generator
-corpus is missing, the run **fails closed** and records no verified finding.
-HTTP lab fixtures still use `FixtureKind` (`Authz` / `Path` / `Deceptive`).
-New targets should not add enum variants; they should add a campaign file.
+```powershell
+cargo run -p aros-cli -- campaign run --fixture fixtures/vulnerable/authz --kind authz --work data/work --port 18090 --operator-waive-containment
+```
 
-Declared-campaign behaviour that is wired (still not dycrpt evidence):
+That run, with the fixture answering `GET /health` with 200, exited 0.
+Campaign `edb89ec5-964b-4926-8b1a-6ada05c45ba4` was `verified`, state
+`RegressionProtected`, evidence `E7VariantReattackAndRegression`,
+`live_reattack_confirmed` true, `verifier_isolated` true, `contained`
+false. The original digest was
+`d1e7f67e01524a5257d148f9c630c7b085ef5fda9eddb9be72326ac2a405b36b`
+before and after.
 
-- Unwaived runs execute the generator through `CampaignOciTarget::exec_generator`
-  and fail closed without a reachable rootless OCI runtime. Waived host runs
-  are not contained evidence.
-- Achieved evidence is checked against `required_evidence`; a short ladder
-  becomes `InsufficientEvidence`, not `Verified`.
-- Harness bytes are snapshotted into CAS; the digest is in the bundle, ledger,
-  and HTML report.
-- Optional `structural_control` runs a known-good arm (must hold) and a mutant
-  arm (must break). Optional `surfaces` run per-surface generators; any break
-  breaks the campaign.
-- Unreproducible `rust-toolchain.toml` pins are `environment_mismatch`, not a
-  security result.
-- A readable `evidence-report.html` is written under the work root.
+`scripts/demo.sh` without an argument exits 2 and prints the containment
+refusal. `scripts/demo.sh --operator-waive-containment` starts the same
+fixture and runs `aros demo`. That waiver is the same kind of host lab.
 
-Do not copy experiment code into each target repo. Campaigns plug an AROS
-catalog harness (`generator.harness` + `bind`) from
-`campaign-loader/harnesses/`. HTTP/API and CLI **class** campaigns live in
-`campaign-loader/classes/`. Map and gate:
+Other red-team commands:
 
 ```text
+aros doctor
+aros target profile path/to/app
 aros campaign map --target path/to/app --out data/work/surface.json
-aros campaign gate --target path/to/app --pack http
+aros campaign plan --target path/to/app --work data/plan-work --pack http
+aros campaign gate --target path/to/app --work data/gate-work --pack http
+aros campaign run --spec campaign-loader/classes/http-idor.campaign.json --target path/to/app --twin path/to/patched --work data/work
+aros campaign claim --target path/to/app
 ```
 
-Gate fails if a class is Verified or if containment cannot be shown. The
-target tree stays unmodified.
+`gate` fails if a class is verified or if containment cannot be shown.
+`claim` accepts only one `Oracle:` line of a fixed shape. Instructions in
+`INVARIANT.md` do not become a bind.
 
-The dycrpt adapter calls `VoiceChatCryptoEngine::decrypt` (receive/`open`)
-from AROS, not from a file copied into dycrpt. An empty target still fails
-closed. Required E4 is unmet on waived runs. Do not claim live contained
-dycrpt evidence from this host.
+Declared campaigns load
+[`campaign-loader/campaign.schema.json`](campaign-loader/campaign.schema.json).
+The dycrpt files are pinned to
+[dycrpt@e4e200a](https://github.com/YashwanthGathuku/dycrpt). Both unwaived
+runs on this Windows host stopped before a container because the pin's
+toolchain is `stable-x86_64-pc-windows-gnu`, which is not a Linux triple.
+`contained` stayed false and the original digest stayed
+`1fbac7e341edb95b368ef142f0e63c677e4aaaf252a06182bcecb56a50c6ad04`.
+A waived skipped-key hold (`BOUNDED_OK`, level E2) is not a vulnerability
+and is not that contained run.
 
-**Decisions recorded here (do not silently reverse):**
+Do not copy harnesses into the target repository. The catalog harness
+stays in `campaign-loader/harnesses/`.
 
-1. No Go and no rewrite of AROS into a Python monolith. Trusted core stays
-   Rust; research intelligence stays Python. See ADR-0001 and
-   `docs/TECH_STACK.md`.
-2. RedLab is the spec/content layer **over** AROS, not a clean-room
-   standalone runtime.
+## How to run a local bounty rehearsal
 
-**Next work, in order, to first real evidence:**
+```text
+aros campaign hunt --scope program.json --target path/to/local/tree --work data/bounty-work
+aros campaign board --work data/bounty-work
+```
 
-1. ~~AROS campaign loader~~ — `load_campaign_file` + `run_declared_campaign`
-   are in `aros-core`. `aros campaign run --spec … --target …` is the CLI.
-2. ~~Readable evidence report~~ — `evidence-report.html` is written for
-   declared runs. It is not a dycrpt result.
-3. ~~AROS-side dycrpt adapter~~ — `adapters/dycrpt-lib` calls `decrypt`.
-4. Run `dycrpt-replay-resistance` through AROS against the pinned revision
-   **inside** a live contained generator (not `--operator-waive-containment`).
+`program.json` names the program id, the disclosure mode, the program's
+own safe-harbor claim, and local or loopback assets. Hazardous activities
+stay forbidden: denial of service, social engineering, physical access,
+production modification, and excessive data access. The file cannot permit
+them. The board is a local journal. It does not start a hunt and it does
+not send a draft.
 
-Do not mark either dycrpt campaign passing in `docs/BUILD_STATUS.md` until
-a run of this engine against that pin has produced an evidence bundle.
+`scripts/foreign_vampi_smoke.sh` clones VAmPI, profiles it, and plans an
+HTTP pack. The recorded run exited 0 on revision
+`9d79f9dc3cdab2ed27028d52586bf2368cff3aa6`, scanned 22 files, and included
+`http-mr-extra-slash` in the plan. No live request was sent and no
+vulnerability was claimed.
 
-Details: [`campaign-loader/README.md`](campaign-loader/README.md).
+## Operator pages
+
+| Page | How it is produced | What it is |
+|---|---|---|
+| `ui/index.html` | `arosd` serves it at `GET /` | Daemon intake. Execution stays blocked until policy and containment admit it |
+| `board.html` | `aros campaign board --work DIR` | Hunt journal already stored on disk |
+| `provider.html` | `aros campaign providers --work DIR` | The first telemetry rows. A row is not a finding and not policy enforcement |
+| `evidence-report.html` | Written under the work root of a declared campaign | Readable claim report |
+
+None of these watches a campaign while it runs. A live console is later.
+Detail: [UI](docs/research/session-2026-11-10.md#ui).
+
+## Containment
+
+An unwaived campaign needs a rootless Podman machine and a network whose
+five probes are proven together: the runtime is present, the machine
+answers `podman info`, the network is internal, the host socket is denied,
+and the gateway does not answer the probe. Commit `04725de` installs an
+nft drop for the inspected gateway before the probe. The probe itself was
+not weakened.
+
+On 2026-12-01, Git bash ran `scripts/acceptance.sh` with
+`AROS_REQUIRE_LIVE_OCI=1`, `CARGO_BUILD_JOBS=1`, and
+`RUST_TEST_THREADS=1`. The log spans 3718.43s. The script printed that all
+five packet dimensions were Proven, including `host_gateway_probe`, after
+a drop for gateway `10.89.2.1`, and exited 0. The first
+`cargo test --workspace` in that run passed 238 tests and failed 0.
+pytest passed 32 in 7.93s. Podman printed Go out-of-memory traces during
+`aros-core`; that package still finished 149 passed and 0 failed. No
+campaign entered `exec_generator` during that run.
+
+An earlier live-flag run on tree `0fcfad2` exited 1 because gateway
+`10.89.1.1` answered ping. That failure is why the drop exists.
+
+The Podman machine was later stopped. A later `podman machine start`
+exited 2 with `cannot allocate memory`. It has been left stopped. Do not
+treat a stopped machine as a policy deny. `podman info` to
+`127.0.0.1:53209` fails because nothing is listening.
+
+## Measurements already recorded
+
+These numbers belong to the commits named here. Later edits do not redo
+them.
+
+Branch `bounty-hunter` at `49b436d`, rustc 1.96.0, Python 3.14.8.
+`scripts/acceptance.sh` with `AROS_REQUIRE_LIVE_OCI` unset exited 0 in
+224.36s. Live OCI was not claimed.
+
+| Check | Result |
+|---|---|
+| `cargo fmt --all -- --check` | passed inside that script |
+| `cargo clippy --workspace --all-targets --all-features -- -D warnings` | 8.33s inside that script |
+| `cargo test --workspace` | 237 passed, 0 failed |
+| `aros-core` lib | 149 passed, 0 failed, 76.93s |
+| `aros-api` lib | 14 passed, 8.79s |
+| `verifier_subprocess` | 3 passed, 0.96s |
+| `aros-evidence` | 15 passed, 2.13s |
+| `aros-ipc` | 5 passed, 1.97s |
+| `aros-policy` | 22 passed, 0.11s |
+| `aros-sandbox` | 8 passed, 0.42s |
+| `aros-store` | 6 passed, 0.05s |
+| `aros-types` | 15 passed, 0.15s |
+| CLI, `arosd`, `aros-verifier` unit tests | 0 tests |
+| doc-tests, eight crates | 0 tests |
+| `PYTHONPATH=python python -m pytest python -q` | 32 passed in 3.07s |
+| `python -m ruff check python` | clean |
+| `python -m mypy python/aros_research` | no issues in 27 files |
+
+The live-flag run at `04725de` is the 238-test run described above. The
+238th test is the sandbox gateway unit test. Smoke and stress class
+budgets remain 30s and 120s. That is not hour-scale coverage.
+
+## GitHub CI
+
+Run `52606665299` on `cd77f75` passed the Python job. The Rust job
+compiled, then `cargo test --workspace` failed three `aros-api` tests:
+`authz_campaign_uses_real_fixture_and_real_twin`,
+`path_campaign_uses_real_fixture_and_real_twin`, and
+`put_get_list_roundtrip`. Each stopped at E3 with
+`INDEPENDENT_VERIFIER_UNAVAILABLE`. Cargo had placed the test executable
+under `target/debug/build/aros-api/<hash>/out/`. The lookup walked two
+parents and never reached `target/debug/aros-verifier`.
+
+Commit `9d11e2f` walks eight ancestors and still fail-closes when the
+binary is absent. Locally, `verifier_is_found_above_a_nested_build_out_dir`
+passed, and those three campaigns passed (authz 4.30s, path 2.88s,
+registry round trip 2.83s). `cargo clippy -p aros-core --lib --all-features -- -D warnings`
+passed. That was not `cargo clippy --workspace` and not
+`cargo test --workspace`. The GitHub run for `9d11e2f` is not observed yet.
+
+An earlier run, `52597052122` on `66d970d`, failed the branding-literal
+gate and `clippy::question_mark` in `pddl.rs`. Those two causes were fixed
+in `cd77f75` and did not fail again on `52606665299`.
+
+`apply-campaign-oci-runtime.yml` is `workflow_dispatch` only in this tree.
+GitHub has still recorded a 0-second push failure with no jobs for that
+file. It is not the Rust or Python job, and it must not rewrite
+`crates/aros-sandbox/src/oci.rs`.
+
+## What merging to main does
+
+`origin/main` is the AGPL license commit `0437f4d` on top of `6e3f735`.
+`bounty-hunter` contains the lab built after that common ancestor,
+including the same AGPL-3.0-only change, the gateway drop, the bounty
+hunt, the class campaigns, and the verifier lookup fix.
+
+Merging `bounty-hunter` into `main` publishes that lab on the default
+branch. It does not tag `v0.1.0-mvp`. It does not enable public-internet
+targets. It does not mark GitHub CI green. `release/v0.1.0` stays where
+it is until a contained campaign exists.
+
+## Still open
+
+1. One unwaived campaign through `CampaignOciTarget::exec_generator`, on a
+   toolchain the container image can reproduce. The candidate is
+   `http-idor` against `fixtures/vulnerable/authz` with twin
+   `fixtures/patched/authz`. `contained` must be true and the original
+   digest must be unchanged. Podman has to be up for that run. It was left
+   stopped.
+2. The dycrpt pin cannot take that path until the toolchain is a Linux
+   triple. Do not vendor a toolchain or open egress to paint it green.
+3. Hour-scale coverage, after a contained run of untrusted bytes.
+4. The remaining 62 MST-wi relations, each with a discriminating pair.
+5. A host `numbat` binary. The argv stays `collect --addr 127.0.0.1:4318`.
+   The correlation id stays off argv. `Get-Command numbat` was absent.
+6. A green GitHub `cargo test --workspace` on the verifier fix.
+7. `v0.1.0-mvp` stays blocked until item 1 is true.
+
+Left later on purpose: gVisor, Firecracker, paid cloud inference as a
+requirement, a large historical corpus, a live web console, and public
+internet targets.
+
+The ordered note is
+[Next steps](docs/research/session-2026-11-10.md#next-steps). The build
+ledger is [`docs/BUILD_STATUS.md`](docs/BUILD_STATUS.md). The plan is
+[`docs/IMPLEMENTATION_PLAN.md`](docs/IMPLEMENTATION_PLAN.md).
+
+## Relation to Claude-BugHunter
+
+AROS is inspired by
+[Claude-BugHunter](https://github.com/elementalsouls/Claude-BugHunter)
+(Sachin Sharma / ElementalSoul). It does not reuse that repository. No
+file from it was imported. Stars on that project are bookmarks, not
+findings. The comparison is
+[`docs/research/claude-bughunter.md`](docs/research/claude-bughunter.md).
+
+## More documents
+
+- [`docs/LOCAL_INSTALL_AND_FOREIGN_PROJECTS.md`](docs/LOCAL_INSTALL_AND_FOREIGN_PROJECTS.md) — setup, foreign repositories, GitHub acquisition
+- [`docs/V0_1_FOREIGN_PROJECT_VALIDATION.md`](docs/V0_1_FOREIGN_PROJECT_VALIDATION.md) — what was actually inspected
+- [`docs/research/related-systems-papers.md`](docs/research/related-systems-papers.md) — paper-backed engines, including MST-wi
+- [`docs/sandbox/oci.md`](docs/sandbox/oci.md) — rootless OCI
+- [`campaign-loader/README.md`](campaign-loader/README.md) — campaign files
 
 ## License
 
-AGPL-3.0-only. See `LICENSE` and [ADR-0010](docs/architecture/adr/0010-agpl-3.md).
+AGPL-3.0-only. See `LICENSE`, `NOTICE`, and
+[ADR-0010](docs/architecture/adr/0010-agpl-3.md).
+ADR-0010 supersedes ADR-0006. Revisions before ADR-0010 were Apache-2.0.
+Third-party crates keep their own licenses. AROS does not vendor
+third-party GPL or AGPL code.

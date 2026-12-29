@@ -18,6 +18,23 @@ aros campaign run --spec campaign-loader/classes/http-idor.campaign.json ^
 aros evidence verify --work data/work
 ```
 
+A program file limits the hunt to one named asset. The command maps that tree and runs only the classes the map justifies. An asset the file does not list is not opened. Without the waiver, and without a proven rootless runtime, the command prints the plan and runs nothing.
+
+```text
+aros campaign hunt --scope program.json --location fixtures/vulnerable/authz ^
+  --target PATH/TO/CHECKOUT --work data/bounty-work --operator-waive-containment
+```
+
+`--location` must be the asset string in the program file. It defaults to the `--target` text. The draft is not submitted. Failure cards already in `--work` apply to that hunt: a `TOOL_GAP` is listed in `skipped` and is not run, and an `EXPERIMENT_INADEQUATE` is listed in `promoted` and runs first. The hypothesis list stays the full justified set. When the checkout's `INVARIANT.md` has the one accepted oracle line, the hunt notes name the cookie identifier and the two subjects. One subject, with the same id in the cookie and the path, is recorded as one principal. The secret in that line is not copied into the notes, and the line does not add a campaign.
+
+The hunt writes `hunt-run.json` and appends `hunt-journal.jsonl` under `--work`. A refused location is a journal line and does not replace the latest finished hunt.
+
+```text
+aros campaign board --work data/bounty-work
+```
+
+That command writes `board.html` in the work directory. Open the file in a browser. It reads the journal already stored there. It does not start a hunt, and it does not send a draft.
+
 If `data/work` already holds failure cards, `aros campaign plan --work data/work` reads them. A missing harness (`TOOL_GAP`) is left out of the next plan. A known proof that was missed (`EXPERIMENT_INADEQUATE`) is moved to the front. The plan does not add a campaign the tree did not already justify. `replan.json` records the change.
 
 `--operator-waive-containment` is host execution. The certificate will verify the statement and will not be `release_eligible`. Drop the waiver only where a proven rootless container actually runs the generator. Without that, the run fails closed. That is the intended result.
@@ -83,11 +100,15 @@ Do not use AROS to discover random internet hosts, CTF scoreboards, or any targe
 |---|---|
 | `server.py` or a loopback port in `bind.port` | HTTP classes and MST-wi relations |
 | Quoted routes or a `surface.json` | `http-surface-map`, then the planner |
-| `parse.py` | `cli-crash`, `mutate-fuzz`, `prop-ascii`, `klee-run` (KLEE only with bitcode) |
+| `parse.py` | `cli-crash`, `mutate-fuzz`, `crash-crusher`, `prop-ascii`, `klee-run` (KLEE only with bitcode) |
 | `once.py` | `lib-call-twice` |
 | A Rust crate the adapter path-depends on | the dycrpt-style adapter |
 
 If none of those are present, AROS should record a failure or hold, not a vulnerability.
+
+`crash-crusher` can also be pointed at a tree with `aros campaign run --spec campaign-loader/classes/crash-crusher.campaign.json --target DIR`. A `bind.entry` or `parse.py` file inside that tree is the mutational entry. A discovered `LLVMFuzzerTestOneInput` or `fuzz/fuzz_targets` source with no compiled binary fails closed. An entry path that resolves outside the tree is not executed.
+
+A run that prints `COVERAGE_ENGINE absent` also writes `anomalies.jsonl` in the work directory. That line is an open anomaly about the missing coverage engine. It is not a second vulnerability.
 
 ## What is still not a way to test other projects
 

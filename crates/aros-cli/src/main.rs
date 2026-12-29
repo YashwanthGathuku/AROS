@@ -1,6 +1,7 @@
 #![forbid(unsafe_code)]
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::ptr_arg)]
 
+use std::fs;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
@@ -35,6 +36,11 @@ enum Commands {
     Target {
         #[command(subcommand)]
         cmd: TargetCmd,
+    },
+    /// Trusted foreign-project acquisition helpers.
+    Project {
+        #[command(subcommand)]
+        cmd: ProjectCmd,
     },
     Campaign {
         #[command(subcommand)]
@@ -83,10 +89,54 @@ enum Commands {
 
 #[derive(Subcommand)]
 enum TargetCmd {
-    AddSource { path: PathBuf },
-    AddCompose { path: PathBuf },
+    /// Deterministically profile an unfamiliar authorized project before planning research.
+    Profile {
+        path: PathBuf,
+    },
+    AddSource {
+        path: PathBuf,
+    },
+    AddCompose {
+        path: PathBuf,
+    },
     List,
-    Show { target_id: String },
+    Show {
+        target_id: String,
+    },
+}
+
+#[derive(Subcommand)]
+enum ProjectCmd {
+    /// Validate a GitHub URL and print the exact non-shell Git acquisition plan.
+    PlanGithub {
+        url: String,
+        #[arg(long, default_value = "data/targets")]
+        destination_root: PathBuf,
+        #[arg(long)]
+        r#ref: Option<String>,
+    },
+    /// Acquire a validated public GitHub repository under a narrow authority envelope.
+    AcquireGithub {
+        url: String,
+        #[arg(long, default_value = "data/targets")]
+        destination_root: PathBuf,
+        #[arg(long)]
+        r#ref: Option<String>,
+        #[arg(long)]
+        authorize_github_read: bool,
+        #[arg(long, default_value_t = 120000)]
+        timeout_ms: u64,
+    },
+    /// Turn an already acquired checkout into a pinned local research snapshot.
+    Onboard {
+        checkout: PathBuf,
+        #[arg(long, default_value = "data/snapshots")]
+        snapshots_root: PathBuf,
+        #[arg(long, default_value = "data/onboarding")]
+        work: PathBuf,
+        #[arg(long, default_value = "all")]
+        pack: String,
+    },
 }
 
 #[derive(Subcommand)]
@@ -114,6 +164,36 @@ enum CampaignCmd {
         work: PathBuf,
         #[arg(long, default_value = "http")]
         pack: String,
+    },
+    /// Hunt one program asset: scope, map, then the justified campaigns.
+    Hunt {
+        #[arg(long)]
+        scope: PathBuf,
+        /// Program asset name. Defaults to the --target text.
+        #[arg(long)]
+        location: Option<String>,
+        #[arg(long)]
+        target: PathBuf,
+        #[arg(long, default_value = "data/bounty-work")]
+        work: PathBuf,
+        #[arg(long)]
+        operator_waive_containment: bool,
+    },
+    /// Write a static page from telemetry.jsonl. Does not start a provider.
+    Providers {
+        #[arg(long, default_value = "data/bounty-work")]
+        work: PathBuf,
+        /// HTML file to write. Defaults to provider.html inside the work directory.
+        #[arg(long)]
+        out: Option<PathBuf>,
+    },
+    /// Write the hunt board for a work directory. Does not start a hunt.
+    Board {
+        #[arg(long, default_value = "data/bounty-work")]
+        work: PathBuf,
+        /// HTML file to write. Defaults to BOARD.html inside the work directory.
+        #[arg(long)]
+        out: Option<PathBuf>,
     },
     /// Deterministic multi-agent crew (mapper/planner/runner). No LLM.
     Crew {
@@ -218,7 +298,80 @@ fn main() -> ExitCode {
     match cli.command {
         Commands::Doctor => doctor(),
         Commands::Init { path } => init_ws(&path),
+        Commands::Project { cmd } => match cmd {
+            ProjectCmd::PlanGithub {
+                url,
+                destination_root,
+                r#ref,
+            } => match aros_core::acquisition_plan(&url, &destination_root, r#ref.as_deref()) {
+                Ok(plan) => {
+                    println!("{}", serde_json::to_string_pretty(&plan).unwrap());
+                    ExitCode::SUCCESS
+                }
+                Err(error) => {
+                    eprintln!("GitHub acquisition rejected: {error}");
+                    ExitCode::FAILURE
+                }
+            },
+            ProjectCmd::AcquireGithub {
+                url,
+                destination_root,
+                r#ref,
+                authorize_github_read,
+                timeout_ms,
+            } => match aros_core::acquisition_plan(&url, &destination_root, r#ref.as_deref()) {
+                Ok(plan) => {
+                    let auth = aros_core::AcquisitionAuthorization {
+                        github_https: authorize_github_read,
+                        destination_root: destination_root.display().to_string(),
+                        wall_time_ms: timeout_ms,
+                    };
+                    match aros_core::execute_acquisition(&plan, &auth) {
+                        Ok(receipt) => {
+                            println!("{}", serde_json::to_string_pretty(&receipt).unwrap());
+                            ExitCode::SUCCESS
+                        }
+                        Err(error) => {
+                            eprintln!("GitHub acquisition failed closed: {error}");
+                            ExitCode::FAILURE
+                        }
+                    }
+                }
+                Err(error) => {
+                    eprintln!("GitHub acquisition rejected: {error}");
+                    ExitCode::FAILURE
+                }
+            },
+            ProjectCmd::Onboard {
+                checkout,
+                snapshots_root,
+                work,
+                pack,
+            } => {
+                match aros_core::onboard_acquired_project(&checkout, &snapshots_root, &work, &pack)
+                {
+                    Ok(result) => {
+                        println!("{}", serde_json::to_string_pretty(&result).unwrap());
+                        ExitCode::SUCCESS
+                    }
+                    Err(error) => {
+                        eprintln!("project onboarding failed: {error}");
+                        ExitCode::FAILURE
+                    }
+                }
+            }
+        },
         Commands::Target { cmd } => match cmd {
+            TargetCmd::Profile { path } => match aros_core::profile_target(&path) {
+                Ok(profile) => {
+                    println!("{}", serde_json::to_string_pretty(&profile).unwrap());
+                    ExitCode::SUCCESS
+                }
+                Err(error) => {
+                    eprintln!("target profile failed: {error}");
+                    ExitCode::FAILURE
+                }
+            },
             TargetCmd::AddSource { path } => record(
                 "target",
                 &uuid::Uuid::new_v4().to_string(),
@@ -236,6 +389,21 @@ fn main() -> ExitCode {
             CampaignCmd::Claim { target } => print_project_claim(&target),
             CampaignCmd::Map { target, url, out } => map_surface(&target, url.as_deref(), &out),
             CampaignCmd::Plan { target, work, pack } => run_plan(&target, &work, &pack),
+            CampaignCmd::Hunt {
+                scope,
+                location,
+                target,
+                work,
+                operator_waive_containment,
+            } => run_bounty_hunt(
+                &scope,
+                location.as_deref(),
+                &target,
+                &work,
+                operator_waive_containment,
+            ),
+            CampaignCmd::Providers { work, out } => write_provider_page(&work, out.as_deref()),
+            CampaignCmd::Board { work, out } => write_hunt_board(&work, out.as_deref()),
             CampaignCmd::Crew {
                 target,
                 work,
@@ -520,6 +688,95 @@ fn map_surface(target: &PathBuf, url: Option<&str>, out: &PathBuf) -> ExitCode {
             ExitCode::FAILURE
         }
     }
+}
+
+fn run_bounty_hunt(
+    scope: &PathBuf,
+    location: Option<&str>,
+    target: &PathBuf,
+    work: &PathBuf,
+    waive: bool,
+) -> ExitCode {
+    let bytes = match fs::read(scope) {
+        Ok(bytes) if bytes.len() <= 64 * 1024 => bytes,
+        Ok(_) => {
+            eprintln!("program scope exceeds 65536 bytes");
+            return ExitCode::FAILURE;
+        }
+        Err(error) => {
+            eprintln!("program scope unreadable: {error}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let location = location
+        .map(str::to_string)
+        .unwrap_or_else(|| target.display().to_string());
+    match aros_core::conduct_bounty_hunt(&bytes, &location, target, work, waive) {
+        Ok(run) => {
+            println!("{}", serde_json::to_string_pretty(&run).unwrap());
+            if run.hunt.stopped || run.containment_blocked || !run.errors.is_empty() {
+                ExitCode::FAILURE
+            } else {
+                ExitCode::SUCCESS
+            }
+        }
+        Err(error) => {
+            eprintln!("bounty hunt refused: {error}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn write_provider_page(work: &std::path::Path, out: Option<&std::path::Path>) -> ExitCode {
+    let events = aros_core::read_provider_events(&work.join("telemetry.jsonl"));
+    let page = aros_core::render_provider_page(&events);
+    let destination = out
+        .map(std::path::Path::to_path_buf)
+        .unwrap_or_else(|| work.join("provider.html"));
+    if let Some(parent) = destination.parent() {
+        if let Err(error) = fs::create_dir_all(parent) {
+            eprintln!("provider page directory: {error}");
+            return ExitCode::FAILURE;
+        }
+    }
+    if let Err(error) = fs::write(&destination, page) {
+        eprintln!("provider page write failed: {error}");
+        return ExitCode::FAILURE;
+    }
+    println!("provider page: {}", destination.display());
+    ExitCode::SUCCESS
+}
+
+fn write_hunt_board(work: &std::path::Path, out: Option<&std::path::Path>) -> ExitCode {
+    let board = match aros_core::read_hunt_board(work) {
+        Ok(board) => board,
+        Err(error) => {
+            eprintln!("hunt board unreadable: {error}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let page = match aros_core::render_hunt_board(&board) {
+        Ok(page) => page,
+        Err(error) => {
+            eprintln!("hunt board render failed: {error}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let destination = out
+        .map(std::path::Path::to_path_buf)
+        .unwrap_or_else(|| work.join("board.html"));
+    if let Some(parent) = destination.parent() {
+        if let Err(error) = fs::create_dir_all(parent) {
+            eprintln!("hunt board directory: {error}");
+            return ExitCode::FAILURE;
+        }
+    }
+    if let Err(error) = fs::write(&destination, page) {
+        eprintln!("hunt board write failed: {error}");
+        return ExitCode::FAILURE;
+    }
+    println!("{}", destination.display());
+    ExitCode::SUCCESS
 }
 
 fn run_plan(target: &PathBuf, work: &PathBuf, pack: &str) -> ExitCode {

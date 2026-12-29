@@ -18,11 +18,13 @@ use aros_types::{
     OracleDecides, ResearchEvent, ResearchFailureCard, RunId, TargetId,
 };
 
+use crate::anomaly::{append_anomaly_jsonl, coverage_engine_gap, persist_anomaly};
 use crate::certificate::write_certificate;
 use crate::claims::{accepted_project_claim, bind_accepted_claim, claim_statement};
 use crate::engine::{CampaignEngine, CampaignOutcome, DeclaredRunMeta, EngineError};
 use crate::graph::ActiveGraph;
 use crate::snapshot::snapshot_tree;
+use crate::telemetry::publish_ledger_telemetry;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum OracleJudgement {
@@ -113,6 +115,8 @@ impl CampaignEngine {
             campaign.state = CampaignState::Failed;
             store.put_campaign(&campaign)?;
             store.persist_ledger_for(campaign.id, &ledger)?;
+            publish_ledger_telemetry(&store, work_root, &ledger)
+                .map_err(|error| EngineError::FailClosed(format!("telemetry: {error}")))?;
             let report_path = write_report(
                 work_root,
                 spec,
@@ -175,6 +179,7 @@ impl CampaignEngine {
                     &spec.id,
                     campaign,
                     original.source_tree_digest,
+                    work_root,
                     store,
                     ledger,
                 );
@@ -198,6 +203,7 @@ impl CampaignEngine {
                     &spec.id,
                     campaign,
                     original.source_tree_digest,
+                    work_root,
                     store,
                     ledger,
                 );
@@ -209,6 +215,7 @@ impl CampaignEngine {
         let mut any_success = false;
         let mut all_hold = true;
         let mut shrink: Option<ShrinkProof> = None;
+        let mut coverage_absent = false;
         for (name, generator, oracle) in spec.attack_plans() {
             if let Some(reason) = missing_generator_reason(target_root, &spec.id, generator) {
                 return fail_closed_no_evidence(
@@ -216,6 +223,7 @@ impl CampaignEngine {
                     &spec.id,
                     campaign,
                     original.source_tree_digest,
+                    work_root,
                     store,
                     ledger,
                 );
@@ -237,6 +245,23 @@ impl CampaignEngine {
                 },
                 vec![artifact.digest_blake3.clone()],
             )?;
+            if stdout
+                .lines()
+                .any(|line| line.trim() == "COVERAGE_ENGINE absent")
+            {
+                coverage_absent = true;
+            }
+            if let Some(reason) = crush_gap_reason(&stdout) {
+                return fail_closed_no_evidence(
+                    reason,
+                    &spec.id,
+                    campaign,
+                    original.source_tree_digest,
+                    work_root,
+                    store,
+                    ledger,
+                );
+            }
             if let Some(proof) = parse_shrink(&stdout) {
                 shrink = Some(proof);
             }
@@ -253,6 +278,7 @@ impl CampaignEngine {
                         &spec.id,
                         campaign,
                         original.source_tree_digest,
+                        work_root,
                         store,
                         ledger,
                     );
@@ -390,6 +416,11 @@ impl CampaignEngine {
         campaign.state = state;
         campaign.updated_unix_ms = unix_now_ms();
         store.put_campaign(&campaign)?;
+        if coverage_absent {
+            let note = coverage_engine_gap(campaign.id);
+            persist_anomaly(&store, &mut ledger, &note)?;
+            append_anomaly_jsonl(work_root, &note)?;
+        }
         if let Some(claim) = &claim {
             ledger.append(
                 ResearchEvent::AssumptionCreated {
@@ -409,6 +440,8 @@ impl CampaignEngine {
         )?;
         let ledger_ok = ledger.verify().is_ok();
         store.persist_ledger_for(campaign.id, &ledger)?;
+        publish_ledger_telemetry(&store, work_root, &ledger)
+            .map_err(|error| EngineError::FailClosed(format!("telemetry: {error}")))?;
         record_declared_graph(
             &store,
             &campaign,
@@ -420,6 +453,7 @@ impl CampaignEngine {
             level,
             &original.source_tree_digest,
             claim.as_ref(),
+            &crate::claims::read_stated_assumptions(target_root),
         )?;
         let expected_broken = spec.expected_outcome == ExpectedOutcome::InvariantBroken;
         let certificate_path = write_certificate(
@@ -746,8 +780,8 @@ fn try_declared_e7(
     let python = resolve_declared_python()?;
     let status = Command::new(python)
         .arg(&script_path)
-        .env("AROS_REGRESSION_TARGET", &twin)
-        .env("AROS_REGRESSION_FILE", &recipe_path)
+        .env(env_name("REGRESSION_TARGET"), &twin)
+        .env(env_name("REGRESSION_FILE"), &recipe_path)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
@@ -863,6 +897,25 @@ fn decode_hex(raw: &str) -> Option<Vec<u8>> {
     Some(out)
 }
 
+/// A crash-crusher harness line `CRUSH_GAP <detail>` is a missing executable
+/// entry. The detail must not contain the substring that would classify the
+/// card as a verification failure. A missing coverage engine is not this
+/// line: that search stays mutational and must remain plannable.
+fn crush_gap_reason(stdout: &str) -> Option<String> {
+    for line in stdout.lines() {
+        let line = line.trim();
+        let Some(rest) = line.strip_prefix("CRUSH_GAP ") else {
+            continue;
+        };
+        let detail = rest.trim();
+        if detail.is_empty() || detail.contains("indeterminate") {
+            return Some("crash-crusher tool gap: executable entry is missing".into());
+        }
+        return Some(format!("crash-crusher tool gap: {detail}"));
+    }
+    None
+}
+
 fn parse_shrink(stdout: &str) -> Option<ShrinkProof> {
     let mut before = None;
     let mut after = None;
@@ -901,6 +954,7 @@ fn record_declared_graph(
     level: EvidenceLevel,
     original_digest: &str,
     claim: Option<&crate::claims::ProjectClaim>,
+    stated: &[crate::claims::StatedAssumption],
 ) -> Result<(), EngineError> {
     let mut graph = ActiveGraph::new(campaign.id);
     let now = unix_now_ms();
@@ -997,6 +1051,35 @@ fn record_declared_graph(
             EpistemicState::Hypothesized,
         );
         motivates.provenance = "project-claim".into();
+        graph.add_edge(motivates);
+    }
+    for item in stated {
+        let assumption = NodeId::new();
+        graph.add_node(GraphNode {
+            id: assumption,
+            campaign_id: campaign.id,
+            graph: GraphKind::Research,
+            kind: "assumption".into(),
+            label: format!("{} {} {}", item.subject, item.relation, item.object),
+            epistemic: EpistemicState::Hypothesized,
+            payload: serde_json::json!({
+                "subject": item.subject,
+                "relation": item.relation,
+                "object": item.object,
+                "source": "INVARIANT.md",
+                "spec_id": spec.id,
+            }),
+            provenance: "project-assumption".into(),
+            artifact_refs: Vec::new(),
+            created_unix_ms: now,
+        });
+        let mut motivates = link(
+            assumption,
+            hypothesis,
+            "motivates",
+            EpistemicState::Hypothesized,
+        );
+        motivates.provenance = "project-assumption".into();
         graph.add_edge(motivates);
     }
     graph.add_node(node(
@@ -1495,6 +1578,7 @@ fn fail_closed_no_evidence(
     spec_id: &str,
     mut campaign: Campaign,
     digest: String,
+    work_root: &Path,
     store: Store,
     ledger: EventLedger,
 ) -> Result<CampaignOutcome, EngineError> {
@@ -1508,6 +1592,11 @@ fn fail_closed_no_evidence(
     let _ = persist_failure_card(&store, &campaign, spec_id, category, &message);
     let _ = store.put_campaign(&campaign);
     let _ = store.persist_ledger_for(campaign.id, &ledger);
+    if let Err(error) = publish_ledger_telemetry(&store, work_root, &ledger) {
+        return Err(EngineError::FailClosed(format!(
+            "{message} digest={digest} (telemetry: {error})"
+        )));
+    }
     Err(EngineError::FailClosed(
         message + &format!(" digest={digest}"),
     ))
@@ -1700,6 +1789,68 @@ mod tests {
         assert_eq!(skip.id, "dycrpt-skipped-key-dos");
         assert_eq!(replay.generator.harness.as_deref(), Some("dycrpt-lib"));
         assert_eq!(skip.generator.harness.as_deref(), Some("dycrpt-lib"));
+    }
+
+    #[test]
+    fn stated_assumption_is_hypothesized_and_leaves_the_bind_unchanged() {
+        let spec = class_spec("http-idor.campaign.json");
+        let claim = crate::claims::parse_project_claim(
+            "Oracle: authenticated as `Cookie: user=1`, `GET /users/2` must not contain `bob-secret`.\n",
+        )
+        .unwrap();
+        let bound = bind_accepted_claim(&spec, Some(&claim));
+        assert_eq!(bound.generator.bind.get("attack_cookie").unwrap(), "user=1");
+        let stated = crate::claims::parse_stated_assumptions(
+            "Assumption: `parser` `rejects` `nul`.\nAssumption: `cookie` `equals` `admin=1`.\n",
+        );
+        assert_eq!(stated.len(), 1);
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(&dir.path().join("aros.db")).unwrap();
+        let campaign = Campaign::new(
+            aros_types::CampaignId::new(),
+            TargetId::new(),
+            aros_types::SnapshotId::new(),
+            "digest".into(),
+        );
+        record_declared_graph(
+            &store,
+            &campaign,
+            &bound,
+            OracleJudgement::InvariantHolds,
+            false,
+            false,
+            false,
+            EvidenceLevel::E2DynamicAnomaly,
+            "digest",
+            Some(&claim),
+            &stated,
+        )
+        .unwrap();
+        let nodes = store.load_graph_nodes(campaign.id).unwrap();
+        let stated_nodes: Vec<_> = nodes
+            .iter()
+            .filter(|node| node.provenance == "project-assumption")
+            .collect();
+        assert_eq!(stated_nodes.len(), 1);
+        assert_eq!(stated_nodes[0].kind, "assumption");
+        assert_eq!(stated_nodes[0].epistemic, EpistemicState::Hypothesized);
+        assert_eq!(stated_nodes[0].label, "parser rejects nul");
+        assert!(stated_nodes[0].payload.get("verified").is_none());
+        assert_eq!(stated_nodes[0].payload["subject"], "parser");
+        let claim_node = nodes
+            .iter()
+            .find(|node| node.provenance == "project-claim")
+            .unwrap();
+        assert_eq!(claim_node.payload["cookie"], "user=1");
+        let edges = store.load_graph_edges(campaign.id).unwrap();
+        assert!(edges
+            .iter()
+            .any(|edge| edge.kind == "motivates" && edge.provenance == "project-assumption"));
+        assert!(bound
+            .generator
+            .bind
+            .values()
+            .all(|value| value != "nul" && value != "parser"));
     }
 
     #[test]
@@ -2236,6 +2387,43 @@ mod tests {
         assert!(msg.contains("catalog harness"), "{msg}");
     }
 
+    fn assert_campaign_telemetry(work: &Path, campaign: aros_types::CampaignId, regression: bool) {
+        let store = Store::open(&work.join(aros_types::DATABASE_FILE)).unwrap();
+        let events = crate::telemetry::load_telemetry(&store).unwrap();
+        assert!(events.iter().any(|event| {
+            event.name == "ObservationCreated" && event.payload == "observation recorded"
+        }));
+        assert!(events.iter().any(|event| {
+            event.name == "EvidenceCreated" && event.payload == "evidence recorded"
+        }));
+        assert_eq!(
+            events.iter().any(|event| event.name == "RegressionCreated"),
+            regression
+        );
+        for event in &events {
+            assert_eq!(event.campaign_id, Some(campaign));
+            assert!(!event.payload.contains("bob-secret"), "{}", event.payload);
+            assert!(
+                !event.payload.to_ascii_lowercase().contains("verified"),
+                "{}",
+                event.payload
+            );
+            assert!(!event.payload.contains("evidence_level"));
+            assert!(!event.payload.contains("contained"));
+            assert!(!event.payload.contains("regression_test"));
+            let value = serde_json::to_value(event).unwrap();
+            assert!(value.get("verified").is_none());
+            assert!(value.get("evidence_level").is_none());
+            assert!(value.get("finding_id").is_none());
+        }
+        let lines = fs::read_to_string(work.join("telemetry.jsonl")).unwrap();
+        assert!(lines.contains("\"name\":\"ObservationCreated\""));
+        assert!(!lines.contains("bob-secret"));
+        assert!(!lines.contains("\"verified\""));
+        assert!(!lines.contains("evidence_level"));
+        assert!(events.iter().all(|event| event.name != "AssumptionCreated"));
+    }
+
     fn repo_class(name: &str) -> PathBuf {
         PathBuf::from(env!("CARGO_MANIFEST_DIR"))
             .join("../..")
@@ -2277,6 +2465,7 @@ mod tests {
             Some(EvidenceLevel::E4IndependentReproduction)
         );
         assert!(out.declared.independent_reproduced);
+        assert_campaign_telemetry(work.path(), out.campaign.id, false);
         let (nodes, edges) = reloaded_graph(work.path(), out.campaign.id);
         assert!(nodes
             .iter()
@@ -2348,6 +2537,7 @@ mod tests {
         assert!(out.declared.twin_holds);
         assert!(out.declared.variant_holds);
         assert!(out.live_reattack_confirmed);
+        assert_campaign_telemetry(work.path(), out.campaign.id, true);
         let check = crate::certificate::verify_certificate(work.path()).unwrap();
         assert!(check.statement_ok, "{:?}", check.failures);
         assert!(!check.release_eligible);
@@ -2818,6 +3008,152 @@ mod tests {
     }
 
     #[test]
+    fn crash_crusher_finds_nul_crash_and_shrinks() {
+        let target = fixture_tree(&["fixtures", "vulnerable", "parser"]);
+        let work = tempfile::tempdir().unwrap();
+        let spec = class_spec("crash-crusher.campaign.json");
+        let out = CampaignEngine::new(true)
+            .run_declared_campaign(
+                &spec,
+                &target,
+                work.path(),
+                default_declared_manifest(&target),
+            )
+            .unwrap();
+        assert!(out.finding.as_ref().unwrap().verified);
+        assert_eq!(
+            out.evidence_level,
+            Some(EvidenceLevel::E5MinimizedReproduction)
+        );
+        assert_eq!(out.declared.shrink_len, Some(1));
+        assert!(out.declared.minimized_digest.is_some());
+        let minimized = fs::read(work.path().join("minimized.bin")).unwrap();
+        assert_eq!(minimized, b"\x00");
+        let store = Store::open(&work.path().join(aros_types::DATABASE_FILE)).unwrap();
+        let cards = store.list_records("failure_card").unwrap();
+        assert!(
+            cards.is_empty(),
+            "a mutational crash must not be dropped as a tool gap: {cards:?}"
+        );
+        let notes = crate::anomaly::load_anomalies(&store).unwrap();
+        assert_eq!(notes.len(), 1);
+        assert_eq!(notes[0].observation, "COVERAGE_ENGINE absent");
+        assert_eq!(notes[0].status, "open");
+        let payload = store.list_records(crate::anomaly::ANOMALY_KIND).unwrap();
+        let value: serde_json::Value = serde_json::from_str(&payload[0].1).unwrap();
+        assert!(value.get("evidence_level").is_none());
+        assert!(value.get("verified").is_none());
+        assert!(value.get("finding_id").is_none());
+        let revisited = crate::scheduler::revisit_anomalies(
+            &notes,
+            &crate::scheduler::RelevanceCue {
+                components: vec!["coverage-engine".into()],
+                ..crate::scheduler::RelevanceCue::default()
+            },
+        );
+        assert_eq!(revisited.len(), 1);
+        let text = fs::read_to_string(work.path().join("anomalies.jsonl")).unwrap();
+        assert!(text.contains("COVERAGE_ENGINE absent"));
+        let ledger = store.load_ledger_for(out.campaign.id).unwrap();
+        assert!(ledger.entries().iter().any(|entry| {
+            matches!(
+                &entry.record.event,
+                aros_types::ResearchEvent::AnomalyRecorded { summary, .. }
+                    if summary == "COVERAGE_ENGINE absent"
+            )
+        }));
+    }
+
+    #[test]
+    fn crash_crusher_independent_rerun_satisfies_required_e4() {
+        let target = fixture_tree(&["fixtures", "vulnerable", "parser"]);
+        let work = tempfile::tempdir().unwrap();
+        let mut spec = class_spec("crash-crusher.campaign.json");
+        spec.required_evidence = vec!["E4".into()];
+        let out = CampaignEngine::new(true)
+            .run_declared_campaign(
+                &spec,
+                &target,
+                work.path(),
+                default_declared_manifest(&target),
+            )
+            .unwrap();
+        assert_eq!(
+            out.evidence_level,
+            Some(EvidenceLevel::E5MinimizedReproduction)
+        );
+        assert!(out.declared.independent_reproduced);
+        assert!(out.declared.required_evidence_met);
+        assert!(out.finding.as_ref().unwrap().verified);
+    }
+
+    #[test]
+    fn crash_crusher_missing_entry_is_a_tool_gap() {
+        let target = tempfile::tempdir().unwrap();
+        let work = tempfile::tempdir().unwrap();
+        let spec = class_spec("crash-crusher.campaign.json");
+        let err = CampaignEngine::new(true)
+            .run_declared_campaign(
+                &spec,
+                target.path(),
+                work.path(),
+                default_declared_manifest(target.path()),
+            )
+            .unwrap_err();
+        let message = err.to_string();
+        assert!(message.contains("no executable parser entry"), "{message}");
+        assert!(!message.contains("indeterminate"), "{message}");
+        assert!(!message.contains("REPLAY_ACCEPTED"), "{message}");
+        assert!(!work.path().join("minimized.bin").exists());
+        let store = Store::open(&work.path().join(aros_types::DATABASE_FILE)).unwrap();
+        let cards = store.list_records("failure_card").unwrap();
+        assert!(!cards.is_empty(), "expected a ResearchFailureCard");
+        assert!(cards[0].1.contains("TOOL_GAP"), "{}", cards[0].1);
+        assert!(cards[0].1.contains("crash-crusher"), "{}", cards[0].1);
+    }
+
+    #[test]
+    fn crash_crusher_fuzzer_source_without_binary_is_a_tool_gap() {
+        let target = tempfile::tempdir().unwrap();
+        let source = target
+            .path()
+            .join("fuzz")
+            .join("fuzz_targets")
+            .join("parser.rs");
+        fs::create_dir_all(source.parent().unwrap()).unwrap();
+        fs::write(
+            &source,
+            "int LLVMFuzzerTestOneInput(const unsigned char* data, unsigned long size);\n",
+        )
+        .unwrap();
+        let work = tempfile::tempdir().unwrap();
+        let spec = class_spec("crash-crusher.campaign.json");
+        let err = CampaignEngine::new(true)
+            .run_declared_campaign(
+                &spec,
+                target.path(),
+                work.path(),
+                default_declared_manifest(target.path()),
+            )
+            .unwrap_err();
+        let message = err.to_string();
+        assert!(
+            message.contains("discovered fuzzer source is not executable"),
+            "{message}"
+        );
+        assert!(!message.contains("indeterminate"), "{message}");
+        assert!(!message.contains("REPLAY_ACCEPTED"), "{message}");
+        let store = Store::open(&work.path().join(aros_types::DATABASE_FILE)).unwrap();
+        let cards = store.list_records("failure_card").unwrap();
+        assert!(cards[0].1.contains("TOOL_GAP"), "{}", cards[0].1);
+        assert!(
+            cards[0].1.contains("fuzz/fuzz_targets/parser.rs"),
+            "{}",
+            cards[0].1
+        );
+    }
+
+    #[test]
     fn independent_hold_satisfies_required_e4_without_a_finding() {
         let python = python_bin();
         let target = tempfile::tempdir().unwrap();
@@ -3052,6 +3388,73 @@ mod tests {
     }
 
     #[test]
+    fn http_mr_extra_slash_verifies_on_vulnerable_authz() {
+        let target = fixture_tree(&["fixtures", "vulnerable", "authz"]);
+        let work = tempfile::tempdir().unwrap();
+        let spec = class_spec("http-mr-extra-slash.campaign.json");
+        let out = CampaignEngine::new(true)
+            .run_declared_campaign(
+                &spec,
+                &target,
+                work.path(),
+                default_declared_manifest(&target),
+            )
+            .unwrap();
+        assert!(out.finding.as_ref().unwrap().verified);
+        assert!(!out.declared.contained);
+    }
+
+    #[test]
+    fn http_mr_extra_slash_holds_on_patched_authz() {
+        let target = fixture_tree(&["fixtures", "patched", "authz"]);
+        let work = tempfile::tempdir().unwrap();
+        let spec = class_spec("http-mr-extra-slash.campaign.json");
+        let out = CampaignEngine::new(true)
+            .run_declared_campaign(
+                &spec,
+                &target,
+                work.path(),
+                default_declared_manifest(&target),
+            )
+            .unwrap();
+        assert!(!out.finding.as_ref().unwrap().verified);
+        assert_eq!(out.campaign.state, CampaignState::Refuted);
+    }
+
+    #[test]
+    fn http_mr_missing_prefix_verifies_on_vulnerable_path() {
+        let target = fixture_tree(&["fixtures", "vulnerable", "path"]);
+        let work = tempfile::tempdir().unwrap();
+        let spec = class_spec("http-mr-missing-prefix.campaign.json");
+        let out = CampaignEngine::new(true)
+            .run_declared_campaign(
+                &spec,
+                &target,
+                work.path(),
+                default_declared_manifest(&target),
+            )
+            .unwrap();
+        assert!(out.finding.as_ref().unwrap().verified);
+        assert!(!out.declared.contained);
+    }
+
+    #[test]
+    fn http_mr_missing_prefix_holds_on_patched_path() {
+        let target = fixture_tree(&["fixtures", "patched", "path"]);
+        let work = tempfile::tempdir().unwrap();
+        let spec = class_spec("http-mr-missing-prefix.campaign.json");
+        let out = CampaignEngine::new(true)
+            .run_declared_campaign(
+                &spec,
+                &target,
+                work.path(),
+                default_declared_manifest(&target),
+            )
+            .unwrap();
+        assert!(!out.finding.as_ref().unwrap().verified);
+    }
+
+    #[test]
     fn http_mr_xff_holds_on_vulnerable_authz() {
         let target = fixture_tree(&["fixtures", "vulnerable", "authz"]);
         let work = tempfile::tempdir().unwrap();
@@ -3150,5 +3553,45 @@ mod tests {
         );
         let report = fs::read_to_string(out.declared.report_path.as_ref().unwrap()).unwrap();
         assert!(report.contains("dycrpt-replay-resistance"), "{report}");
+    }
+
+    #[test]
+    fn dycrpt_skipped_key_adapter_holds_on_the_pinned_revision() {
+        let target = tempfile::tempdir().unwrap();
+        if !checkout_pinned_dycrpt(target.path()) {
+            eprintln!("skip dycrpt live adapter: pinned checkout failed");
+            return;
+        }
+        let work = tempfile::tempdir().unwrap();
+        let mut spec =
+            load_campaign_file(&repo_campaign("dycrpt-skipped-key-dos.campaign.json")).unwrap();
+        spec.generator.command = format!("{} {{harness}}/run.py", python_bin());
+        let out = CampaignEngine::new(true)
+            .run_declared_campaign(
+                &spec,
+                target.path(),
+                work.path(),
+                default_declared_manifest(target.path()),
+            )
+            .expect("maxskip adapter must run against pinned voicechat_crypto");
+        assert_eq!(out.original_digest, out.original_digest_after);
+        assert_eq!(
+            out.declared.surface_results,
+            vec!["primary:InvariantHolds".to_string()]
+        );
+        assert_eq!(out.campaign.state, CampaignState::Refuted);
+        assert!(!out.finding.as_ref().unwrap().verified);
+        assert_eq!(out.evidence_level, Some(EvidenceLevel::E2DynamicAnomaly));
+        assert!(out.declared.required_evidence_met);
+        assert!(out.declared.independent_reproduced);
+        assert!(!out.declared.contained);
+        assert!(out.declared.ledger_verified);
+        let report = fs::read_to_string(out.declared.report_path.as_ref().unwrap()).unwrap();
+        assert!(report.contains("dycrpt-skipped-key-dos"), "{report}");
+        assert!(
+            report.contains("e4e200ad71bda9ef81ea0bfa4c6e427dc9d7d82c"),
+            "{report}"
+        );
+        assert!(report.contains("primary:InvariantHolds"), "{report}");
     }
 }

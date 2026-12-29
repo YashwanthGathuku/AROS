@@ -1,6 +1,10 @@
 #![forbid(unsafe_code)]
 
+pub mod acquisition;
+pub mod acquisition_exec;
 pub mod adapters;
+pub mod anomaly;
+pub mod bounty;
 pub mod broker;
 pub mod budget;
 pub mod campaign_loader;
@@ -13,13 +17,34 @@ pub mod gate;
 pub mod graph;
 pub mod htn;
 pub mod http_lab;
+pub mod integrations;
+pub mod inventory;
+pub mod numbat_collector;
+pub mod onboarding;
 pub mod pddl;
+pub mod provider_output;
+pub mod provider_raw;
+pub mod provider_runner;
 pub mod scheduler;
 pub mod shrink;
 pub mod snapshot;
 pub mod surface;
+pub mod target_profile;
+pub mod telemetry;
 pub mod verifier;
 
+pub use acquisition::{
+    acquisition_plan, parse_github_repository, AcquisitionPlan, GitHubRepository,
+};
+pub use acquisition_exec::{
+    execute_acquisition, AcquisitionAuthorization, AcquisitionExecutionError, AcquisitionReceipt,
+};
+pub use anomaly::{load_anomalies, persist_anomaly, AnomalyError};
+pub use bounty::{
+    bounty_evidence_from_outcome, conduct_bounty_hunt, parse_program_scope, plan_bounty_hunt,
+    read_hunt_board, render_bounty_report, render_hunt_board, write_bounty_report, BountyError,
+    BountyEvidence, BountyHunt, BountyHuntRun, BountyReport, HuntBoard, HuntNote, ProgramScope,
+};
 pub use broker::{BrokerError, ToolBroker};
 pub use campaign_loader::{
     class_campaign_dir, default_declared_manifest, evaluate_oracle, load_campaign_file,
@@ -36,16 +61,43 @@ pub use crew::{run_deterministic_crew, CrewReport, CrewRole};
 pub use engine::{CampaignEngine, CampaignOutcome, DeclaredRunMeta, EngineError, FixtureKind};
 pub use eval_pack::{run_poc_eval_pack, EvalReport};
 pub use gate::{run_release_gate, GateResult};
-pub use htn::{facts_from, htn_plan, HtnFacts, SkillTask, SKILL_TASKS};
+pub use htn::{facts_from, facts_from_profile, htn_plan, HtnFacts, SkillTask, SKILL_TASKS};
 pub use http_lab::{
     http_exchange, http_get, http_get_bearer, http_post_json, http_post_json_bearer, HttpError,
     HttpResponse,
 };
+pub use integrations::{
+    admitted_campaign_id, bind_grok_prompt_file, foreign_project_integrations,
+    render_grok_research_prompt, write_grok_research_prompt, ForeignProjectIntegrations,
+    IntegrationInvocation, IntegrationRole,
+};
+pub use inventory::{ingest_bumblebee_ndjson, InventoryError, InventoryIngest};
+pub use numbat_collector::{plan_numbat_collect, spawn_numbat_collect, NumbatCollectPlan};
+pub use onboarding::{onboard_acquired_project, OnboardedProject, OnboardingError};
 pub use pddl::{plan_campaigns, write_pddl, CampaignPlan, PlanSource};
+pub use provider_output::{
+    parse_grok_json, parse_grok_proposal, parse_ndjson, GrokProposal, ProviderParseSummary,
+    ProviderRecord,
+};
+pub use provider_raw::PROVIDER_RAW_KIND;
+pub use provider_runner::{
+    run_provider, ProviderExecutionKind, ProviderRunBudgets, ProviderRunContext, ProviderRunError,
+    ProviderRunOutput, ProviderStoredBytes,
+};
+pub use scheduler::{
+    pick_cheapest, revisit_anomalies, score_hypothesis, PriorityScore, RelevanceCue,
+};
 pub use shrink::shrink_bytes;
 pub use surface::{
     extract_http_paths, extract_http_paths_from_tree, map_http_surface, read_surface_map,
     suggest_bind, write_surface_map, LiveEndpoint, SurfaceMap,
+};
+pub use target_profile::{profile_target, TargetCapabilityHint, TargetProfile};
+pub use telemetry::{
+    dropped_telemetry, emit_telemetry, ingest_numbat_ndjson, load_telemetry,
+    publish_ledger_telemetry, read_provider_events, render_provider_page,
+    telemetry_from_research_record, to_numbat_record, EmitResult, NumbatIngest, TelemetryError,
+    TELEMETRY_KIND,
 };
 pub use verifier::{
     reduced_input, reproduce_and_adjudicate, verifier_bin_present, verify_in_subprocess,

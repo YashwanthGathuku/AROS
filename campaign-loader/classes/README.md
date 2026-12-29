@@ -22,9 +22,12 @@ that speaks the bind parameters. Nothing is written into that tree.
 | `http-mr-auth-header.campaign.json` | MST-wi: Authorization must not replace Cookie | `Authorization: Bearer 2` on `/users/2` |
 | `http-mr-nested-dotdot.campaign.json` | MST-wi: filename then `../../` | `/files?path=public.txt/../../secret.txt` |
 | `http-mr-double-slash.campaign.json` | MST-wi: `..//` | `/files?path=..//secret.txt` |
+| `http-mr-extra-slash.campaign.json` | MST-wi: empty segment in the object path | `/users//2` with no cookie |
+| `http-mr-missing-prefix.campaign.json` | MST-wi: missing directory then `../../` | `/files?path=missing/../../secret.txt` |
 | `cli-crash.campaign.json` | Hostile stdin crash | `parse.py` + NUL |
 | `lib-call-twice.campaign.json` | Consume-once replay | `once.py` invoked twice |
 | `mutate-fuzz.campaign.json` | Mutational fuzz + shrink; AFL++/libFuzzer when present | `parse.py` or `bind.binary` |
+| `crash-crusher.campaign.json` | Longer crash search for one parser entry; shrink and replay | `parse.py`, `bind.entry`, or `bind.binary` |
 | `klee-run.campaign.json` | KLEE fail-closed | bound bitcode or hold |
 | `prop-ascii.campaign.json` | QuickCheck: no crash on printable ASCII | `parse.py`, deterministic seed |
 

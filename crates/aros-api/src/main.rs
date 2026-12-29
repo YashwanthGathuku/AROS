@@ -6,11 +6,11 @@ use std::sync::Arc;
 
 use axum::{
     extract::{Path, State},
-    http::{HeaderMap, StatusCode},
+    http::{header, HeaderMap, StatusCode},
     routing::{get, post},
     Json, Router,
 };
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use tokio::sync::Mutex;
 
 use aros_api::auth::bearer_authorized;
@@ -41,6 +41,35 @@ struct Health {
 #[derive(Serialize)]
 struct ApiError {
     error: String,
+}
+
+#[derive(Deserialize)]
+struct ProfileRequest {
+    path: PathBuf,
+}
+
+#[derive(Deserialize)]
+struct GitHubPlanRequest {
+    url: String,
+    destination_root: Option<PathBuf>,
+    r#ref: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct AcquireRequest {
+    url: String,
+    destination_root: Option<PathBuf>,
+    r#ref: Option<String>,
+    authorize_github_read: bool,
+    timeout_ms: Option<u64>,
+}
+
+#[derive(Deserialize)]
+struct OnboardRequest {
+    checkout: PathBuf,
+    snapshots_root: Option<PathBuf>,
+    work_root: Option<PathBuf>,
+    pack: Option<String>,
 }
 
 struct AppState {
@@ -182,6 +211,135 @@ async fn handle_worker_intents(state: Arc<AppState>) {
             other => tracing::warn!(kind = ?other, "unexpected envelope from worker"),
         }
     }
+}
+
+async fn operator_ui() -> ([(header::HeaderName, &'static str); 1], &'static str) {
+    (
+        [(header::CONTENT_TYPE, "text/html; charset=utf-8")],
+        include_str!("../../../ui/index.html"),
+    )
+}
+
+async fn acquire_github_project(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Json(request): Json<AcquireRequest>,
+) -> Result<Json<aros_core::AcquisitionReceipt>, (StatusCode, Json<ApiError>)> {
+    if !authorized(&headers, &state) {
+        return Err(unauthorized());
+    }
+    let root = request
+        .destination_root
+        .unwrap_or_else(|| PathBuf::from("data/targets"));
+    let plan = aros_core::acquisition_plan(&request.url, &root, request.r#ref.as_deref())
+        .map_err(|error| (StatusCode::UNPROCESSABLE_ENTITY, Json(ApiError { error })))?;
+    let authorization = aros_core::AcquisitionAuthorization {
+        github_https: request.authorize_github_read,
+        destination_root: root.display().to_string(),
+        wall_time_ms: request.timeout_ms.unwrap_or(120_000),
+    };
+    tokio::task::spawn_blocking(move || aros_core::execute_acquisition(&plan, &authorization))
+        .await
+        .map_err(|error| {
+            (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(ApiError {
+                    error: format!("join error: {error}"),
+                }),
+            )
+        })?
+        .map(Json)
+        .map_err(|error| {
+            (
+                StatusCode::UNPROCESSABLE_ENTITY,
+                Json(ApiError {
+                    error: error.to_string(),
+                }),
+            )
+        })
+}
+
+async fn onboard_project(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Json(request): Json<OnboardRequest>,
+) -> Result<Json<aros_core::OnboardedProject>, (StatusCode, Json<ApiError>)> {
+    if !authorized(&headers, &state) {
+        return Err(unauthorized());
+    }
+    let snapshots = request
+        .snapshots_root
+        .unwrap_or_else(|| PathBuf::from("data/snapshots"));
+    let work = request
+        .work_root
+        .unwrap_or_else(|| PathBuf::from("data/onboarding"));
+    let pack = request.pack.unwrap_or_else(|| "all".to_string());
+    tokio::task::spawn_blocking(move || {
+        aros_core::onboard_acquired_project(&request.checkout, &snapshots, &work, &pack)
+    })
+    .await
+    .map_err(|error| {
+        (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(ApiError {
+                error: format!("join error: {error}"),
+            }),
+        )
+    })?
+    .map(Json)
+    .map_err(|error| {
+        (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            Json(ApiError {
+                error: error.to_string(),
+            }),
+        )
+    })
+}
+
+async fn profile_project(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Json(request): Json<ProfileRequest>,
+) -> Result<Json<aros_core::TargetProfile>, (StatusCode, Json<ApiError>)> {
+    if !authorized(&headers, &state) {
+        return Err(unauthorized());
+    }
+    tokio::task::spawn_blocking(move || aros_core::profile_target(&request.path))
+        .await
+        .map_err(|error| {
+            (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(ApiError {
+                    error: format!("join error: {error}"),
+                }),
+            )
+        })?
+        .map(Json)
+        .map_err(|error| {
+            (
+                StatusCode::UNPROCESSABLE_ENTITY,
+                Json(ApiError {
+                    error: error.to_string(),
+                }),
+            )
+        })
+}
+
+async fn plan_github_project(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Json(request): Json<GitHubPlanRequest>,
+) -> Result<Json<aros_core::AcquisitionPlan>, (StatusCode, Json<ApiError>)> {
+    if !authorized(&headers, &state) {
+        return Err(unauthorized());
+    }
+    let root = request
+        .destination_root
+        .unwrap_or_else(|| PathBuf::from("data/targets"));
+    aros_core::acquisition_plan(&request.url, &root, request.r#ref.as_deref())
+        .map(Json)
+        .map_err(|error| (StatusCode::UNPROCESSABLE_ENTITY, Json(ApiError { error })))
 }
 
 async fn tool_intent(
@@ -380,8 +538,13 @@ async fn main() {
     spawn_research_worker(&state, &listener, &pythonpath).await;
 
     let app = Router::new()
+        .route("/", get(operator_ui))
         .route("/health", get(health))
         .route("/v1/tool-intent", post(tool_intent))
+        .route("/v1/projects/profile", post(profile_project))
+        .route("/v1/projects/onboard", post(onboard_project))
+        .route("/v1/projects/github/plan", post(plan_github_project))
+        .route("/v1/projects/github/acquire", post(acquire_github_project))
         .route("/v1/campaigns/fixture", post(fixture_campaign))
         .route("/v1/campaigns", get(list_campaigns))
         .route("/v1/campaigns/{id}", get(get_campaign))

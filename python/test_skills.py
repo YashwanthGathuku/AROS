@@ -49,6 +49,22 @@ def test_all_required_skills_are_seeded() -> None:
             assert key in skill
 
 
+def test_methodology_cards_copy_skill_descriptions() -> None:
+    catalog = SkillCatalog()
+    cards = catalog.methodology_cards()
+    assert len(cards) >= 20
+    source = next(card for card in cards if card["id"] == "source_to_sink")
+    skill = catalog.get("source_to_sink")
+    assert source == {
+        "id": "source_to_sink",
+        "title": "source_to_sink",
+        "skill_id": "source_to_sink",
+        "notes": skill.description,
+    }
+    assert "verified" not in source
+    assert "evidence_level" not in source
+
+
 def test_json_skill_catalog_is_runtime_validated() -> None:
     catalog = SkillCatalog()
     ids = {skill.id for skill in catalog.all()}
@@ -66,7 +82,21 @@ def test_director_hypothesis_is_driven_by_skill_card() -> None:
     assert hypothesis.claim == skill.hypothesis_templates[0]
     assert hypothesis.cheapest_experiment == skill.experiment_strategy
     assert hypothesis.extras["research_skill_id"] == "assumption_attack"
+    assert hypothesis.extras["selection_reason"] == "named skill"
     assert hypothesis.extras["negative_controls"] == skill.negative_controls
+
+
+def test_director_records_why_the_catalog_skill_was_selected() -> None:
+    director = ResearchDirector()
+    facts = {"component", "trust_boundary"}
+    hypothesis = director.next_hypothesis(visibility="white_box", facts=facts)
+    chosen = director.skills.select("white_box", facts)
+    assert hypothesis.extras["research_skill_id"] == chosen.id
+    assert (
+        hypothesis.extras["selection_reason"]
+        == "most required facts among applicable skills, then lowest skill id"
+    )
+    assert "evidence_level" not in hypothesis.extras
 
 
 def test_api_key_is_redacted() -> None:
