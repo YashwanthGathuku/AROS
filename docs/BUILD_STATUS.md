@@ -18,7 +18,7 @@ Last updated: 2026-09-29 — LLM-free slice 14 (`7306e42`): an accepted `http-id
 | Rust/Python trust split | IN PROGRESS | UDS + isolated rootless worker launcher implemented; a host worker exists only behind an explicit development waiver. Target/broker campaign execution is not yet bound to OCI. |
 | Protobuf UDS IPC | IN PROGRESS | Unix/WSL UDS is implemented; TCP remains explicit test/development transport. Containerized-worker CI/host proof is still required. |
 | SQLite + petgraph choice | DONE | Libraries are in use. One declared campaign's nodes and edges persist and reload (`9456fb3`). A graph that spans campaigns, the anomaly notebook, and telemetry are still open. See the graph table below. |
-| Apache-2.0 / rusqlite bundled | DONE | Repository configuration. |
+| AGPL-3.0-only / rusqlite bundled | DONE | Project license is AGPL-3.0-only (ADR-0010). `rusqlite` stays the bundled SQLite (ADR-0007). |
 
 ## Trusted Rust core
 

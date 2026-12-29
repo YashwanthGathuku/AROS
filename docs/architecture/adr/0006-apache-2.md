@@ -1,6 +1,6 @@
 # ADR-0006: Apache-2.0 license
 
-- Status: Accepted
+- Status: Superseded by ADR-0010
 - Date: 2026-08-25
 - Specs: MVP [OPEN-SOURCE HYGIENE]
 

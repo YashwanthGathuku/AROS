@@ -1,6 +1,6 @@
 # Dependency license audit
 
-Project license: Apache-2.0.
+Project license: AGPL-3.0-only (ADR-0010). Earlier revisions were Apache-2.0 (ADR-0006).
 
 Trusted Rust crates used in v0.1 (crates.io, permissive):
 
@@ -22,5 +22,6 @@ Trusted Rust crates used in v0.1 (crates.io, permissive):
 
 Python: pydantic, httpx, protobuf (BSD/MIT-style). pytest/ruff/mypy are dev.
 
-No GPL/AGPL code is vendored. Optional engines (CodeQL, AFL++, etc.) are
-invoked only through adapters when present.
+No third-party GPL or AGPL code is vendored. The project license itself
+is AGPL-3.0-only. Optional engines (CodeQL, AFL++, etc.) are invoked
+only through adapters when present.
