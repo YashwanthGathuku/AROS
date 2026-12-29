@@ -253,12 +253,20 @@ Detail: [UI](docs/research/session-2026-11-10.md#ui).
 
 ## Containment
 
-An unwaived campaign needs a rootless Podman machine and a network whose
-five probes are proven together: the runtime is present, the machine
-answers `podman info`, the network is internal, the host socket is denied,
-and the gateway does not answer the probe. Commit `04725de` installs an
-nft drop for the inspected gateway before the probe. The probe itself was
-not weakened.
+An unwaived campaign runs inside an internal network, and the generator
+starts only after that network's five probes are proven on that run. The
+preferred runtime is rootless Podman. Commit `04725de` installs an nft
+drop for the inspected gateway before the Podman probe. The probe text
+was not weakened.
+
+If the Podman holder cannot start because aardvark-dns, the user bus,
+netavark, or the holder itself fails, the campaign path tries Docker
+once and keeps that choice for the process. `AROS_OCI_RUNTIME=docker`
+selects Docker immediately. `AROS_OCI_RUNTIME=podman` stays on Podman.
+A report that missed any of the five dimensions does not switch
+runtimes. `aros doctor` and the live half of `scripts/acceptance.sh`
+still measure Podman through `RootlessOciSandboxProvider`. They do not
+read the Docker campaign result.
 
 On 2026-12-01, Git bash ran `scripts/acceptance.sh` with
 `AROS_REQUIRE_LIVE_OCI=1`, `CARGO_BUILD_JOBS=1`, and
@@ -316,9 +324,44 @@ An earlier live-flag run on tree `0fcfad2` exited 1 because gateway
 `10.89.1.1` answered ping. That failure is why the drop exists.
 
 The Podman machine was later stopped. A later `podman machine start`
-exited 2 with `cannot allocate memory`. It has been left stopped. Do not
-treat a stopped machine as a policy deny. `podman info` to
-`127.0.0.1:53209` fails because nothing is listening.
+exited 2 with `cannot allocate memory`. On 2026-12-29, after the
+aardvark-dns denial, `podman-machine-default` was terminated and left
+Stopped. Ubuntu and Docker Desktop were left running. Do not treat a
+stopped machine as a policy deny. An earlier `podman info` to
+`127.0.0.1:53209` failed because nothing was listening.
+
+## What the 2026-12-29 change does
+
+The campaign code is `crates/aros-sandbox/src/campaign_oci.rs`, commit
+`fba94e5`. `crates/aros-sandbox/src/oci.rs` was not edited. The doctor
+probes, including ping plus TCP 22 and TCP 80, are unchanged.
+
+- A Windows canonical path begins with `\\?\`. That prefix is removed
+  before the bind string is built, so the drive colon is the volume
+  separator Podman and Docker already understand.
+- The campaign runtime prefers Podman when `podman info` succeeds. An
+  aardvark-dns, user-bus, netavark, or holder-start error selects Docker
+  for the rest of the process. `AROS_OCI_RUNTIME` overrides that choice.
+- Docker image presence is `docker image inspect`. Podman still uses
+  `podman image exists`.
+- On Docker, a privileged helper, separate from the generator, runs
+  `iptables-nft -I INPUT -d <gateway> -j DROP` by chrooting to
+  `/proc/1/root` in the Docker Desktop VM. The rule matches that gateway
+  address only and is deleted when the network is removed.
+- The generator container keeps `--cap-drop=ALL`, `no-new-privileges`,
+  a pid limit, a memory limit, and one CPU. It is not the privileged
+  helper.
+- The campaign host-gateway check is ping and TCP 80. The doctor
+  host-gateway check remains ping, TCP 22, and TCP 80.
+
+`cargo test -p aros-sandbox --lib selects_the` passed 2 tests:
+`docker_client_name_selects_the_backup_runtime` and
+`aardvark_failure_selects_the_docker_backup`.
+`cargo test -p aros-sandbox --lib extended_unc` passed
+`extended_unc_prefix_is_stripped_from_a_podman_bind`.
+`rustfmt --edition 2021 --check` on `campaign_oci.rs` exited 0. Those
+commands were not `cargo test --workspace`, not workspace fmt, and not
+workspace clippy. `scripts/acceptance.sh` was not run on `fba94e5`.
 
 ## Measurements already recorded
 
@@ -400,44 +443,70 @@ file. It is not the Rust or Python job, and it must not rewrite
 
 ## What is on main
 
-`main` includes the lab through the dycrpt pin alignment at `a766444`:
-the AGPL-3.0-only license, the gateway drop, the bounty hunt, the class
-campaigns, the verifier lookup, and the Linux path match. The containment
-section above is the first unwaived generator campaign. That record does
-not tag `v0.1.0-mvp`. It does not enable public-internet targets. It does
-not mark GitHub CI green. `release/v0.1.0` stays where it is.
+`main` includes the lab through `fba94e5`: the AGPL-3.0-only license, the
+gateway drop, the bounty hunt, the class campaigns, the verifier lookup,
+the Linux path match, the dycrpt pin alignment at `a766444`, and the
+Docker Desktop `http-idor` campaign. That campaign does not tag
+`v0.1.0-mvp`. It does not enable public-internet targets. It does not
+mark GitHub CI green. `release/v0.1.0` stays where it is.
 
-## Still open
+## Next steps
 
-1. Rootless Podman campaign execution. On 2026-12-29 the machine denied
-   the holder start because aardvark-dns could not reach the user bus.
-   That path is on hold. The unwaived `http-idor` run that did finish
-   used Docker Desktop. Its certificate is in the containment section.
-   `contained` is true and the original digest is unchanged. That run is
-   not a rootless Podman proof.
-2. The dycrpt pin cannot take that path until the toolchain is a Linux
-   triple. Do not vendor a toolchain or open egress to paint it green.
-3. Hour-scale coverage, after a contained run of untrusted bytes.
-4. The remaining 62 MST-wi relations, each with a discriminating pair.
-5. A host `numbat` binary. The argv stays `collect --addr 127.0.0.1:4318`.
+Podman stays on hold. Leave `podman-machine-default` stopped. Leave
+Ubuntu, Docker Desktop, and the VoiceChat emulator running. Do not run
+`wsl --shutdown`. The page file cap is 4096 MB, so cargo stays serial:
+`CARGO_BUILD_JOBS=1` and `RUST_TEST_THREADS=1`.
+
+1. Measure this tree with `scripts/acceptance.sh` and
+   `AROS_REQUIRE_LIVE_OCI` unset. Use Git bash. Record the exit code.
+   That run checks formatting, clippy, the workspace tests, and the
+   Python suite. It prints that live OCI is not claimed. It does not tag.
+2. Teach `aros doctor` the same Docker backup the campaign already uses.
+   Doctor today calls `RootlessOciSandboxProvider::detect()` and probes
+   Podman. The release script's live flag trusts that JSON, including
+   ping, TCP 22, and TCP 80 for the host gateway. The campaign path
+   already proves its five dimensions on Docker, and its gateway check
+   is ping and TCP 80. The doctor change should use the Docker
+   `iptables-nft` drop when Podman is denied the same way, keep every
+   probe rule as it is, and name Docker Desktop in the report. A Docker
+   pass is not the 2026-12-01 rootless Podman proof. Do not set
+   `AROS_REQUIRE_LIVE_OCI=1` until that doctor path is the one the
+   script runs and Docker is up for the whole run.
+3. After that doctor JSON shows all five probes `proven` on the runtime
+   under test, run `AROS_REQUIRE_LIVE_OCI=1 ./scripts/acceptance.sh`
+   once, with the same serial limits. The tag discussion waits on that
+   log. Do not tag in the commit that only adds the doctor path.
+4. A contained dycrpt run waits on a Linux triple the image can
+   reproduce. Both shipped campaigns still return `environment_mismatch`
+   for `stable-x86_64-pc-windows-gnu`. Do not vendor a toolchain or open
+   egress to make the pin look green. The recorded unwaived digest
+   `1fbac7e341edb95b368ef142f0e63c677e4aaaf252a06182bcecb56a50c6ad04`
+   stays the historical `e4e200a` result. The live pin is
+   `caf26817ce262946efa1958bca49cab341d64b32`.
+5. Hour-scale coverage of untrusted bytes, inside the contained runtime,
+   after a run that is actually that long. The 30s and 120s class
+   budgets are not hour-scale.
+6. Each of the remaining 62 MST-wi relations only after a vulnerable
+   fixture breaks and the patched twin holds.
+7. A host `numbat` binary. The argv stays `collect --addr 127.0.0.1:4318`.
    The correlation id stays off argv. `Get-Command numbat` was absent.
-6. A green GitHub `cargo test --workspace` on the verifier fix. Run
-   `52621839436` failed before that fix. The run after `a766444` was not
-   observed.
-7. `v0.1.0-mvp` stays blocked. The Docker Desktop certificate is
-   release-eligible for that one campaign. The tag still requires
-   `scripts/acceptance.sh` on this tree, and this run does not replace
-   the 2026-12-01 rootless Podman measurement. Do not tag.
+8. A green GitHub `cargo test --workspace` on the verifier fix and the
+   Linux path fix. Run `52621839436` failed before those fixes. The run
+   after `a766444` was not observed from this machine.
+
+`v0.1.0-mvp` stays blocked through step 3. The Docker Desktop certificate
+is release-eligible for campaign `07158290-3f3a-44df-a706-f4aff6aa20ac`.
+The product tag still requires the acceptance script on this tree.
 
 Left later on purpose: gVisor, Firecracker, paid cloud inference as a
 requirement, a large historical corpus, a live web console, and public
 internet targets.
 
-The 2026-11-10 ordered note is
-[Next steps](docs/research/session-2026-11-10.md#next-steps). The
-`http-idor` campaign in the containment section is later than that note.
-The build ledger is [`docs/BUILD_STATUS.md`](docs/BUILD_STATUS.md). The
-plan is [`docs/IMPLEMENTATION_PLAN.md`](docs/IMPLEMENTATION_PLAN.md).
+The 2026-11-10 note is
+[session next steps](docs/research/session-2026-11-10.md#next-steps).
+The list in this section replaces that order. The build ledger is
+[`docs/BUILD_STATUS.md`](docs/BUILD_STATUS.md). The plan is
+[`docs/IMPLEMENTATION_PLAN.md`](docs/IMPLEMENTATION_PLAN.md).
 
 ## Relation to Claude-BugHunter
 

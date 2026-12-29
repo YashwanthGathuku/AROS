@@ -12,6 +12,8 @@ Recorded 2026-12-29 on `main`, after `a766444`. Podman 6.1.0 on `podman-machine-
 
 **`v0.1.0-mvp` is BLOCKED.** On 2026-12-29 unwaived `http-idor` campaign `07158290-3f3a-44df-a706-f4aff6aa20ac` entered `CampaignOciTarget::exec_generator` on Docker Desktop. The certificate has `contained` true, `original_unmodified` true, evidence `E7VariantReattackAndRegression`, and `release_eligible` true. The engine admits that generator only after the five packet dimensions are proven. The runtime was Docker Desktop because Podman could not start aardvark-dns. That does not replace the 2026-12-01 rootless Podman proof (gateway `10.89.2.1`, acceptance log 3718.43s). An earlier live-flag run on tree `0fcfad2` exited 1 because gateway `10.89.1.1` answered ping. `scripts/acceptance.sh` was not re-run for this commit. The pinned dycrpt tree still stops on `stable-x86_64-pc-windows-gnu`. Do not tag.
 
+Next, in order, from the repository README: run `scripts/acceptance.sh` with `AROS_REQUIRE_LIVE_OCI` unset and serial cargo; then teach `aros doctor` the Docker backup without weakening the Podman probes; then, only after that doctor JSON is `proven` on the runtime under test, run the live-flag script once. Podman stays stopped. dycrpt, hour-scale coverage, the other 62 MST-wi relations, and Numbat stay after that. Do not tag in the doctor commit.
+
 ## Specifications and decisions
 
 | Item | Status | Evidence / limitation |
