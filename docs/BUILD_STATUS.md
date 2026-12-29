@@ -18,7 +18,7 @@ Last updated: 2026-11-10 — on branch `bounty-hunter` at `49b436d`. Git bash ra
 | Rust/Python trust split | IN PROGRESS | UDS + isolated rootless worker launcher implemented; a host worker exists only behind an explicit development waiver. Target/broker campaign execution is not yet bound to OCI. |
 | Protobuf UDS IPC | IN PROGRESS | Unix/WSL UDS is implemented; TCP remains explicit test/development transport. Containerized-worker CI/host proof is still required. |
 | SQLite + petgraph choice | DONE | Libraries are in use. One declared campaign's nodes and edges persist and reload (`9456fb3`). `list_graph_campaign_ids` returns distinct campaign ids and does not merge nodes or findings (`49b436d`). Telemetry events persist as their own record kind and can be dropped at the cap. A Numbat binary was not started. The anomaly notebook is a separate record. See the graph table below. |
-| Apache-2.0 / rusqlite bundled | DONE | Repository configuration. |
+| AGPL-3.0-only / rusqlite bundled | DONE | Project license is AGPL-3.0-only (ADR-0010). `rusqlite` stays the bundled SQLite (ADR-0007). |
 
 ## Trusted Rust core
 

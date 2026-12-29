@@ -232,4 +232,4 @@ The ordered next plan is [Next plan](docs/research/session-2026-11-10.md#next-pl
 
 ## License
 
-Apache-2.0. See `LICENSE`.
+AGPL-3.0-only. See `LICENSE` and [ADR-0010](docs/architecture/adr/0010-agpl-3.md).

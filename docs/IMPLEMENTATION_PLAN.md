@@ -385,7 +385,7 @@ Rust: tokio, axum, serde, serde_json, clap, tracing, sqlx (sqlite), blake3, sha2
 
 Python: pydantic, httpx, asyncio stdlib, pytest, ruff, mypy, protobuf.
 
-License: Apache-2.0. Audit in `docs/dependency-license-audit.md`. No GPL/AGPL vendoring.
+License: AGPL-3.0-only (ADR-0010). Audit in `docs/dependency-license-audit.md`. No third-party GPL/AGPL vendoring.
 
 ---
 
@@ -395,7 +395,7 @@ Each phase has a checkable acceptance sentence.
 
 ### Phase 0 — Bootstrap and ledgers
 
-**Acceptance:** `cargo metadata` works; `python -m compileall` on empty package works; `docs/IMPLEMENTATION_PLAN.md` / `BUILD_STATUS.md` / `RESEARCH_BACKLOG.md` are real ledgers; git repo exists with Apache-2.0 license files; `scripts/acceptance.sh` exists and fails on missing gates rather than exiting 0.
+**Acceptance:** `cargo metadata` works; `python -m compileall` on empty package works; `docs/IMPLEMENTATION_PLAN.md` / `BUILD_STATUS.md` / `RESEARCH_BACKLOG.md` are real ledgers; git repo exists with AGPL-3.0-only license files; `scripts/acceptance.sh` exists and fails on missing gates rather than exiting 0.
 
 Work: git init; workspace files; LICENSE, SECURITY, CONTRIBUTING, CODE_OF_CONDUCT, NOTICE; README; ADRs 0001–0003; script skeletons; `.gitignore`; rustfmt/clippy config; pyproject.
 
@@ -625,7 +625,8 @@ Plus fmt/clippy/test/ruff/mypy.
 | 0003 | Python version: spec 3.14+ vs host 3.13.5/WSL 3.12.3 — implement 3.13-compatible; doctor distinguishes SPEC_TARGET vs REQUIRED; bootstrap will try to provision 3.14 in WSL |
 | 0004 | FakeSandboxProvider is non-containing; cannot satisfy containment_demonstrated |
 | 0005 | petgraph + SQLite, not Neo4j |
-| 0006 | Apache-2.0 |
+| 0006 | Apache-2.0, superseded by ADR-0010 |
+| 0010 | AGPL-3.0-only |
 
 ---
 
