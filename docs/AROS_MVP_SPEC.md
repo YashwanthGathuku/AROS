@@ -1932,7 +1932,7 @@ Use deterministic IDs/digests where appropriate.
 
 # [OPEN-SOURCE HYGIENE]
 
-Use a permissive project license, preferably Apache-2.0 unless dependency analysis demonstrates a problem.
+The project license is AGPL-3.0-only, recorded in ADR-0010. ADR-0006 recorded the earlier Apache-2.0 choice and is superseded.
 
 Create:
 

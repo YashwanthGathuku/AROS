@@ -137,4 +137,4 @@ Details: [`campaign-loader/README.md`](campaign-loader/README.md).
 
 ## License
 
-Apache-2.0. See `LICENSE`.
+AGPL-3.0-only. See `LICENSE` and [ADR-0010](docs/architecture/adr/0010-agpl-3.md).
