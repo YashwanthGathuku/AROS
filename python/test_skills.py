@@ -82,7 +82,21 @@ def test_director_hypothesis_is_driven_by_skill_card() -> None:
     assert hypothesis.claim == skill.hypothesis_templates[0]
     assert hypothesis.cheapest_experiment == skill.experiment_strategy
     assert hypothesis.extras["research_skill_id"] == "assumption_attack"
+    assert hypothesis.extras["selection_reason"] == "named skill"
     assert hypothesis.extras["negative_controls"] == skill.negative_controls
+
+
+def test_director_records_why_the_catalog_skill_was_selected() -> None:
+    director = ResearchDirector()
+    facts = {"component", "trust_boundary"}
+    hypothesis = director.next_hypothesis(visibility="white_box", facts=facts)
+    chosen = director.skills.select("white_box", facts)
+    assert hypothesis.extras["research_skill_id"] == chosen.id
+    assert (
+        hypothesis.extras["selection_reason"]
+        == "most required facts among applicable skills, then lowest skill id"
+    )
+    assert "evidence_level" not in hypothesis.extras
 
 
 def test_api_key_is_redacted() -> None:

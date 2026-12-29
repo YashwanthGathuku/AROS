@@ -406,6 +406,8 @@ mod tests {
             "http-mr-auth-header.campaign.json",
             "http-mr-nested-dotdot.campaign.json",
             "http-mr-double-slash.campaign.json",
+            "http-mr-extra-slash.campaign.json",
+            "http-mr-missing-prefix.campaign.json",
             "cli-crash.campaign.json",
             "lib-call-twice.campaign.json",
             "mutate-fuzz.campaign.json",

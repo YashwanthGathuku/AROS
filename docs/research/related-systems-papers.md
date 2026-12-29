@@ -240,7 +240,7 @@ Use an LLM later as a **hypothesis printer** over `surface.json`, bounded by the
 
 Ordered by leverage for *every* project, not by academic prestige.
 
-1. **MST-wi 76 metamorphic relations** — **in progress** (12 of 76 as HTTP class campaigns): cookie-drop, method, cross-user, header-noise, query-noise, xff, auth-header, encoded-dotdot, dot-segment, encoded-dot, nested-dotdot, double-slash. Harness `http-metamorphic` relations: `b_must_not_contain`, `a_must_not_contain`, `b_must_not_gain`, `bodies_must_differ`. Not the full 76.
+1. **MST-wi 76 metamorphic relations** — **in progress** (14 of 76 as HTTP class campaigns): cookie-drop, method, cross-user, header-noise, query-noise, xff, auth-header, encoded-dotdot, dot-segment, encoded-dot, nested-dotdot, double-slash, extra-slash, missing-prefix. Harness `http-metamorphic` relations: `b_must_not_contain`, `a_must_not_contain`, `b_must_not_gain`, `bodies_must_differ`. Not the full 76.
 2. **AFL++ or libFuzzer as `generator.kind: fuzzer`** — **shipped invoke-when-present**: `mutate-fuzz` calls `afl-fuzz` / libFuzzer when the binary and `bind.binary` exist (`AROS_AFL_FUZZ` / `AROS_LIBFUZZER` overrides). Otherwise mutational fuzz + shrink. No invented crash file.
 3. **HTN over existing skills JSON** — **shipped**: all 20 builtin skills map to catalog campaigns (`SKILL_TASKS` in Rust and Python). Worker `--no-model`; `aros campaign crew`.
 4. **QuickCheck-style shrinking + properties** — **shipped**: `shrink_bytes` + `prop-ascii`. `mutate-fuzz` emits `SHRINK_*` and the engine CAS-addresses the minimized bytes as **E5**. E5 does not count as E4.
@@ -436,11 +436,12 @@ Still open after that, and not closed by naming a neighbor:
 - Hour-scale coverage. `crash-crusher` is 120 seconds of search inside
   a 180-second wall. `mutate-fuzz` is the 30-second smoke campaign.
 - The other crush oracles. One parser entry is implemented.
-- 64 of the 76 MST-wi relations. Twelve are in the catalog. A relation
+- 62 of the 76 MST-wi relations. Fourteen are in the catalog. A relation
   is added only when a real tree discriminates a break from a hold.
 - The Python research loop is not the MVP scheduler.
-- A graph across campaigns, free-form assumption mining, and a
-  methodology card thicker than the fields a run already stores.
+- A graph across campaigns and free-form assumption mining. A hypothesis
+  now stores why the catalog skill was selected. The methodology card is
+  still the four fields a run already stores.
 - Provider binaries are not started. The Numbat collector is not
   running. A correlation id stored with returned bytes is not placed
   on the live command line.

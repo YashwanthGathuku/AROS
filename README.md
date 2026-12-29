@@ -222,9 +222,9 @@ command output are in
 2. `AROS_REQUIRE_LIVE_OCI=1 ./scripts/acceptance.sh` exited 0 in 3718.43s. The doctor note was `host gateway drop installed for 10.89.2.1`. Ping, TCP 22, and TCP 80 are unchanged. An earlier run on `0fcfad2` failed because gateway `10.89.1.1` answered ping.
 3. A contained generator run for a toolchain the image can reproduce. The current dycrpt pin stops on `stable-x86_64-pc-windows-gnu`. The harness also needs cargo, which the default Python image and an internal network do not provide. Do not waive that check.
 4. Hour-scale coverage and the other crush oracles, after a contained run of untrusted bytes. The 120-second class budget is not that run.
-5. Each of the remaining 64 MST-wi relations only with a vulnerable fixture and a patched twin.
+5. Each of the remaining 62 MST-wi relations only with a vulnerable fixture and a patched twin. Fourteen are in the catalog, including `http-mr-extra-slash` and `http-mr-missing-prefix`.
 6. A host `numbat` binary can be tested against the loopback plan. The correlation id stays off argv. `aros campaign providers` already writes a static page. That page is not a live console.
-7. `apply_failure_memory` may reorder a plan. Rust still authorizes. Rows that await green Rust CI stay in progress until that CI is observed.
+7. `apply_failure_memory` may reorder a plan. Rust still authorizes. GitHub run `52597052122` on `66d970d` failed the branding-literal gate and `clippy::question_mark`. Those two causes are fixed locally. The next run is not observed yet.
 
 Stay later, outside v0.1: gVisor, Firecracker, paid cloud inference as a requirement, a large historical corpus, a live web console, and public internet targets.
 

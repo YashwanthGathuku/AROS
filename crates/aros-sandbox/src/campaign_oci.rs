@@ -563,7 +563,7 @@ fn exec_on_network(
         "--workdir".into(),
         "/work".into(),
         "--env".into(),
-        "AROS_TARGET_ROOT=/work".into(),
+        format!("{}=/work", env_name("TARGET_ROOT")),
     ];
     if let Some(harness) = harness_root {
         let harness = harness
@@ -572,7 +572,7 @@ fn exec_on_network(
         args.push("--volume".into());
         args.push(format!("{}:/aros-harness:ro", harness.display()));
         args.push("--env".into());
-        args.push("AROS_BIND_FILE=/aros-harness/bind.json".into());
+        args.push(format!("{}=/aros-harness/bind.json", env_name("BIND_FILE")));
     }
     args.push(image.to_string());
     args.extend(argv.iter().cloned());

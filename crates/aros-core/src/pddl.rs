@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 use aros_store::Store;
-use aros_types::{ResearchFailureCard, DATABASE_FILE};
+use aros_types::{env_name, ResearchFailureCard, DATABASE_FILE};
 use serde::{Deserialize, Serialize};
 
 use crate::htn::{
@@ -270,7 +270,7 @@ pub fn emit_problem(facts: &HtnFacts, pack: &str) -> String {
 }
 
 fn which_fast_downward() -> Option<PathBuf> {
-    if let Ok(explicit) = std::env::var("AROS_FAST_DOWNWARD") {
+    if let Ok(explicit) = std::env::var(env_name("FAST_DOWNWARD")) {
         let path = PathBuf::from(explicit);
         if path.exists() {
             return Some(path);
@@ -313,10 +313,7 @@ fn try_fast_downward(facts: &HtnFacts, pack: &str, work: Option<&Path>) -> Optio
         .iter()
         .map(|action| action.id.to_string())
         .collect();
-    let dir = match work {
-        Some(path) => path.to_path_buf(),
-        None => return None,
-    };
+    let dir = work?.to_path_buf();
     let domain_path = dir.join("domain.pddl");
     let problem_path = dir.join("problem.pddl");
     fs::write(&domain_path, emit_domain()).ok()?;

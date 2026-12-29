@@ -21,7 +21,12 @@ class ResearchDirector:
         skill_id: str | None = None,
     ) -> Hypothesis:
         known = facts or {"component", "trust_boundary"}
-        skill = self.skills.get(skill_id) if skill_id else self.skills.select(visibility, known)
+        if skill_id:
+            skill = self.skills.get(skill_id)
+            reason = "named skill"
+        else:
+            skill = self.skills.select(visibility, known)
+            reason = "most required facts among applicable skills, then lowest skill id"
         claim = skill.hypothesis_templates[0]
         return Hypothesis(
             claim=claim,
@@ -32,6 +37,7 @@ class ResearchDirector:
             ),
             extras={
                 "research_skill_id": skill.id,
+                "selection_reason": reason,
                 "negative_controls": skill.negative_controls,
                 "known_failure_modes": skill.known_failure_modes,
                 "pattern_families": skill.relevant_pattern_families,

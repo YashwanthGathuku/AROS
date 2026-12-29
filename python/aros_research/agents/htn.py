@@ -78,6 +78,7 @@ SKILL_TASKS: dict[str, list[str]] = {
         "http-mr-encoded-dot",
         "http-mr-nested-dotdot",
         "http-mr-double-slash",
+        "http-mr-missing-prefix",
     ],
     "incomplete_fix_search": ["http-mr-method", "http-mr-encoded-dotdot"],
     "parser_interpretation_disagreement": ["http-path-traversal", "cli-crash"],
@@ -87,6 +88,8 @@ SKILL_TASKS: dict[str, list[str]] = {
         "http-mr-encoded-dot",
         "http-mr-nested-dotdot",
         "http-mr-double-slash",
+        "http-mr-missing-prefix",
+        "http-mr-extra-slash",
     ],
     "source_to_sink": ["http-path-traversal"],
     "sink_to_source": ["http-path-traversal"],
@@ -176,6 +179,7 @@ def htn_plan(facts: HtnFacts, pack: str = "http") -> list[str]:
                 "http-mr-query-noise",
                 "http-mr-xff",
                 "http-mr-auth-header",
+                "http-mr-extra-slash",
             ]
         )
     if http and facts.has_files:
@@ -187,6 +191,7 @@ def htn_plan(facts: HtnFacts, pack: str = "http") -> list[str]:
                 "http-mr-encoded-dot",
                 "http-mr-nested-dotdot",
                 "http-mr-double-slash",
+                "http-mr-missing-prefix",
             ]
         )
     if cli and facts.has_parse:

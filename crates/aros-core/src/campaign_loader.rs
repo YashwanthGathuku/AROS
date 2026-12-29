@@ -780,8 +780,8 @@ fn try_declared_e7(
     let python = resolve_declared_python()?;
     let status = Command::new(python)
         .arg(&script_path)
-        .env("AROS_REGRESSION_TARGET", &twin)
-        .env("AROS_REGRESSION_FILE", &recipe_path)
+        .env(env_name("REGRESSION_TARGET"), &twin)
+        .env(env_name("REGRESSION_FILE"), &recipe_path)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
@@ -3385,6 +3385,73 @@ mod tests {
             )
             .unwrap();
         assert!(out.finding.as_ref().unwrap().verified);
+    }
+
+    #[test]
+    fn http_mr_extra_slash_verifies_on_vulnerable_authz() {
+        let target = fixture_tree(&["fixtures", "vulnerable", "authz"]);
+        let work = tempfile::tempdir().unwrap();
+        let spec = class_spec("http-mr-extra-slash.campaign.json");
+        let out = CampaignEngine::new(true)
+            .run_declared_campaign(
+                &spec,
+                &target,
+                work.path(),
+                default_declared_manifest(&target),
+            )
+            .unwrap();
+        assert!(out.finding.as_ref().unwrap().verified);
+        assert!(!out.declared.contained);
+    }
+
+    #[test]
+    fn http_mr_extra_slash_holds_on_patched_authz() {
+        let target = fixture_tree(&["fixtures", "patched", "authz"]);
+        let work = tempfile::tempdir().unwrap();
+        let spec = class_spec("http-mr-extra-slash.campaign.json");
+        let out = CampaignEngine::new(true)
+            .run_declared_campaign(
+                &spec,
+                &target,
+                work.path(),
+                default_declared_manifest(&target),
+            )
+            .unwrap();
+        assert!(!out.finding.as_ref().unwrap().verified);
+        assert_eq!(out.campaign.state, CampaignState::Refuted);
+    }
+
+    #[test]
+    fn http_mr_missing_prefix_verifies_on_vulnerable_path() {
+        let target = fixture_tree(&["fixtures", "vulnerable", "path"]);
+        let work = tempfile::tempdir().unwrap();
+        let spec = class_spec("http-mr-missing-prefix.campaign.json");
+        let out = CampaignEngine::new(true)
+            .run_declared_campaign(
+                &spec,
+                &target,
+                work.path(),
+                default_declared_manifest(&target),
+            )
+            .unwrap();
+        assert!(out.finding.as_ref().unwrap().verified);
+        assert!(!out.declared.contained);
+    }
+
+    #[test]
+    fn http_mr_missing_prefix_holds_on_patched_path() {
+        let target = fixture_tree(&["fixtures", "patched", "path"]);
+        let work = tempfile::tempdir().unwrap();
+        let spec = class_spec("http-mr-missing-prefix.campaign.json");
+        let out = CampaignEngine::new(true)
+            .run_declared_campaign(
+                &spec,
+                &target,
+                work.path(),
+                default_declared_manifest(&target),
+            )
+            .unwrap();
+        assert!(!out.finding.as_ref().unwrap().verified);
     }
 
     #[test]

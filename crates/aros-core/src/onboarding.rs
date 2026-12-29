@@ -206,6 +206,6 @@ mod tests {
             .grok_build
             .argv
             .iter()
-            .any(|arg| arg == "AROS_GENERATED_RESEARCH_PROMPT"));
+            .any(|arg| arg == &crate::integrations::grok_prompt_placeholder()));
     }
 }

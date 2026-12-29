@@ -81,6 +81,7 @@ pub const SKILL_TASKS: &[SkillTask] = &[
             "http-mr-encoded-dot",
             "http-mr-nested-dotdot",
             "http-mr-double-slash",
+            "http-mr-missing-prefix",
         ],
     },
     SkillTask {
@@ -99,6 +100,8 @@ pub const SKILL_TASKS: &[SkillTask] = &[
             "http-mr-encoded-dot",
             "http-mr-nested-dotdot",
             "http-mr-double-slash",
+            "http-mr-missing-prefix",
+            "http-mr-extra-slash",
         ],
     },
     SkillTask {
@@ -175,6 +178,7 @@ pub const HTTP_USER_CAMPAIGNS: &[&str] = &[
     "http-mr-query-noise",
     "http-mr-xff",
     "http-mr-auth-header",
+    "http-mr-extra-slash",
 ];
 
 pub const HTTP_FILE_CAMPAIGNS: &[&str] = &[
@@ -184,6 +188,7 @@ pub const HTTP_FILE_CAMPAIGNS: &[&str] = &[
     "http-mr-encoded-dot",
     "http-mr-nested-dotdot",
     "http-mr-double-slash",
+    "http-mr-missing-prefix",
 ];
 
 pub const CLI_PARSE_CAMPAIGNS: &[&str] = &[

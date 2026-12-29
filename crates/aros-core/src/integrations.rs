@@ -6,6 +6,7 @@
 
 use std::path::Path;
 
+use aros_types::env_name;
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -36,7 +37,9 @@ pub struct ForeignProjectIntegrations {
     pub numbat: IntegrationInvocation,
 }
 
-pub(crate) const GROK_PROMPT_PLACEHOLDER: &str = "AROS_GENERATED_RESEARCH_PROMPT";
+pub(crate) fn grok_prompt_placeholder() -> String {
+    env_name("GENERATED_RESEARCH_PROMPT")
+}
 
 /// Campaign ids AROS itself admitted. A newline or other instruction text cannot pass.
 pub fn admitted_campaign_id(id: &str) -> bool {
@@ -130,7 +133,7 @@ pub fn foreign_project_integrations(root: &Path) -> ForeignProjectIntegrations {
                 "--max-turns".into(),
                 "8".into(),
                 "--prompt-file".into(),
-                GROK_PROMPT_PLACEHOLDER.into(),
+                grok_prompt_placeholder(),
             ],
             cwd: Some(root.clone()),
             read_only: false,
@@ -252,12 +255,12 @@ mod tests {
         assert!(invocation
             .argv
             .iter()
-            .any(|arg| arg == "AROS_GENERATED_RESEARCH_PROMPT"));
+            .any(|arg| arg == &grok_prompt_placeholder()));
         bind_grok_prompt_file(&mut invocation, &path);
         assert!(!invocation
             .argv
             .iter()
-            .any(|arg| arg == "AROS_GENERATED_RESEARCH_PROMPT"));
+            .any(|arg| arg == &grok_prompt_placeholder()));
         assert!(invocation
             .argv
             .iter()

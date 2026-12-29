@@ -22,7 +22,7 @@ use aros_store::Store;
 use aros_types::CampaignId;
 use serde::{Deserialize, Serialize};
 
-use crate::integrations::{IntegrationInvocation, IntegrationRole, GROK_PROMPT_PLACEHOLDER};
+use crate::integrations::{grok_prompt_placeholder, IntegrationInvocation, IntegrationRole};
 use crate::provider_raw::{
     address_provider_stream, require_correlation_id, require_provider_label,
 };
@@ -195,7 +195,7 @@ fn refuse_unbounded_invocation(invocation: &IntegrationInvocation) -> Result<(),
     if invocation
         .argv
         .iter()
-        .any(|arg| arg == GROK_PROMPT_PLACEHOLDER)
+        .any(|arg| arg == &grok_prompt_placeholder())
     {
         return Err(ProviderRunError::FailClosed(
             "provider prompt file is still the unbound placeholder".into(),
