@@ -1,5 +1,6 @@
 AROS
 Copyright 2026 AROS Contributors
 
-This product is licensed under the Apache License, Version 2.0.
-See the LICENSE file in the project root.
+This product is licensed under the GNU Affero General Public License,
+Version 3 only. See the LICENSE file in the project root. Revisions
+published before ADR-0010 were Apache-2.0.
