@@ -81,8 +81,13 @@ commit:
 - If the generator corpus is missing, the engine **fails closed** and does not mint a
   verified finding. Empty trees still fail closed for both dycrpt campaigns.
 - Unwaived declared runs require `CampaignOciTarget::exec_generator`. Without a
-  reachable rootless OCI runtime they fail closed. `--operator-waive-containment`
-  is host execution and is not contained evidence.
+  reachable rootless OCI runtime they fail closed. If Podman is denied because
+  aardvark-dns cannot start, the same campaign may run on Docker. A five-probe
+  failure does not switch runtimes. `--operator-waive-containment` is host
+  execution and is not contained evidence. On 2026-12-29, unwaived `http-idor`
+  entered that generator on Docker Desktop and wrote a release-eligible
+  certificate. The numbers are in `docs/BUILD_STATUS.md`. That run is not a
+  rootless Podman proof.
 - `required_evidence` is enforced against the achieved level. Optional
   `surfaces` and `structural_control` are in the schema. Harness bytes are
   CAS-addressed. Unreproducible toolchain pins are `environment_mismatch`.

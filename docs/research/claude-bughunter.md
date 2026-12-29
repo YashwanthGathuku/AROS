@@ -41,8 +41,11 @@ JSON file under `campaign-loader/`. The harness stays in
    a bounty program.
 
 On 2026-12-01 the live-flag acceptance script exited 0 after commit
-`04725de`. All five probes were proven. No campaign has yet entered
-`exec_generator`. That gap is step 2 of the [next plan](session-2026-11-10.md#next-plan).
+`04725de`. All five probes were proven. No campaign entered
+`exec_generator` during that run. On 2026-12-29 unwaived `http-idor`
+did enter it, on Docker Desktop, because Podman could not start
+aardvark-dns. The certificate is in `docs/BUILD_STATUS.md`. That run
+is not a rootless Podman proof, and `v0.1.0-mvp` stays untagged.
 
 ## How Claude-BugHunter runs
 

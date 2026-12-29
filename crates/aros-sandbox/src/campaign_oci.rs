@@ -6,9 +6,10 @@
 //! published port is exposed back to the trusted Rust control plane.
 
 use std::io::Read;
-use std::net::{TcpListener, TcpStream};
+use std::net::{IpAddr, TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
+use std::sync::atomic::{AtomicU8, Ordering};
 use std::time::{Duration, Instant};
 
 use aros_types::{env_name, SandboxId, BINARY_NAME};
@@ -17,6 +18,11 @@ use crate::oci::{arm_gateway_isolation, remove_gateway_holder, ContainmentReport
 use crate::SandboxError;
 
 const TARGET_PORT: u16 = 18080;
+const RUNTIME_DOCKER: u8 = 2;
+
+/// Set when Podman cannot start its network helper. Later arms in the same
+/// process use Docker directly instead of failing the same way again.
+static CAMPAIGN_RUNTIME_DOCKER: AtomicU8 = AtomicU8::new(0);
 
 /// Concrete campaign resources. `sandbox_id` is embedded in both runtime names
 /// so evidence referencing it maps to resources that actually existed.
@@ -38,7 +44,7 @@ impl CampaignOciTarget {
                 "rootless Podman is required for contained target execution".into(),
             )
         })?;
-        if !podman_reachable(&runtime) {
+        if !runtime_reachable(&runtime) {
             return Err(SandboxError::FailClosed(
                 "Podman exists but its rootless machine/runtime is unreachable".into(),
             ));
@@ -96,7 +102,7 @@ impl CampaignOciTarget {
         let host_port = reservation.local_addr()?.port();
         drop(reservation);
         let publish = format!("127.0.0.1:{host_port}:{TARGET_PORT}");
-        let mount = format!("{}:/target:ro", root.display());
+        let mount = format!("{}:/target:ro", podman_bind_host(&root));
         let target_port = TARGET_PORT.to_string();
         let started = run_timeout(
             Command::new(&runtime).args([
@@ -196,35 +202,28 @@ impl CampaignOciTarget {
         if argv.is_empty() {
             return Err(SandboxError::FailClosed("generator argv is empty".into()));
         }
-        let runtime = find_podman().ok_or_else(|| {
-            SandboxError::FailClosed(
-                "rootless Podman is required for contained generator execution".into(),
-            )
-        })?;
-        if !podman_reachable(&runtime) {
-            return Err(SandboxError::FailClosed(
-                "Podman exists but its rootless machine/runtime is unreachable".into(),
-            ));
-        }
-        let root = target_root.canonicalize()?;
-        let image = resolve_generator_image(&runtime, &argv[0])?;
-        let sandbox_id = SandboxId::new();
-        let network_name = format!("{BINARY_NAME}-gen-{sandbox_id}");
-        let container_name = format!("{BINARY_NAME}-gen-{sandbox_id}-run");
-        create_internal_network(&runtime, &network_name)?;
-        let result = exec_on_network(
+        let runtime = campaign_runtime()?;
+        match exec_generator_with(
             &runtime,
-            &root,
-            &image,
-            &network_name,
-            &container_name,
+            target_root,
             argv,
             timeout,
             memory_mb,
             harness_root,
-        );
-        cleanup(&runtime, &container_name, &network_name);
-        result
+        ) {
+            Ok(text) => Ok(text),
+            Err(error) if !runtime_is_docker(&runtime) && podman_runtime_denied(&error) => {
+                let Some(docker) = find_docker() else {
+                    return Err(error);
+                };
+                if !runtime_reachable(&docker) {
+                    return Err(error);
+                }
+                CAMPAIGN_RUNTIME_DOCKER.store(RUNTIME_DOCKER, Ordering::SeqCst);
+                exec_generator_with(&docker, target_root, argv, timeout, memory_mb, harness_root)
+            }
+            Err(error) => Err(error),
+        }
     }
 
     pub fn stop(&mut self) {
@@ -240,6 +239,40 @@ impl Drop for CampaignOciTarget {
     fn drop(&mut self) {
         self.stop();
     }
+}
+
+fn exec_generator_with(
+    runtime: &Path,
+    target_root: &Path,
+    argv: &[String],
+    timeout: Duration,
+    memory_mb: u32,
+    harness_root: Option<&Path>,
+) -> Result<String, SandboxError> {
+    if !runtime_reachable(runtime) {
+        return Err(SandboxError::FailClosed(
+            "container runtime exists but is unreachable".into(),
+        ));
+    }
+    let root = target_root.canonicalize()?;
+    let image = resolve_generator_image(runtime, &argv[0])?;
+    let sandbox_id = SandboxId::new();
+    let network_name = format!("{BINARY_NAME}-gen-{sandbox_id}");
+    let container_name = format!("{BINARY_NAME}-gen-{sandbox_id}-run");
+    create_internal_network(runtime, &network_name)?;
+    let result = exec_on_network(
+        runtime,
+        &root,
+        &image,
+        &network_name,
+        &container_name,
+        argv,
+        timeout,
+        memory_mb,
+        harness_root,
+    );
+    cleanup(runtime, &container_name, &network_name);
+    result
 }
 
 fn create_internal_network(runtime: &Path, network: &str) -> Result<(), SandboxError> {
@@ -288,7 +321,11 @@ fn probe_campaign_network(
 ) -> Result<ContainmentReport, SandboxError> {
     let image = resolve_probe_image(runtime)
         .ok_or_else(|| SandboxError::FailClosed("alpine/busybox probe image unavailable".into()))?;
-    let gateway_note = arm_gateway_isolation(runtime, network, &image, inspect_text);
+    let gateway_note = if runtime_is_docker(runtime) {
+        arm_docker_gateway_drop(runtime, &image, inspect_text)
+    } else {
+        arm_gateway_isolation(runtime, network, &image, inspect_text)
+    };
     let preflight = probe_exec(
         runtime,
         network,
@@ -539,7 +576,7 @@ fn exec_on_network(
             "campaign network did not prove all five containment dimensions".into(),
         ));
     }
-    let mount = format!("{}:/work:rw", root.display());
+    let mount = format!("{}:/work:rw", podman_bind_host(root));
     let memory = format!("{memory_mb}m");
     let mut args = vec![
         "run".into(),
@@ -570,7 +607,7 @@ fn exec_on_network(
             .canonicalize()
             .unwrap_or_else(|_| harness.to_path_buf());
         args.push("--volume".into());
-        args.push(format!("{}:/aros-harness:ro", harness.display()));
+        args.push(format!("{}:/aros-harness:ro", podman_bind_host(&harness)));
         args.push("--env".into());
         args.push(format!("{}=/aros-harness/bind.json", env_name("BIND_FILE")));
     }
@@ -613,11 +650,13 @@ fn resolve_target_image(runtime: &Path) -> Option<String> {
 }
 
 fn image_exists(runtime: &Path, image: &str) -> bool {
-    run_timeout(
-        Command::new(runtime).args(["image", "exists", image]),
-        Duration::from_secs(10),
-    )
-    .is_some_and(|output| output.status.success())
+    let args: [&str; 3] = if runtime_is_docker(runtime) {
+        ["image", "inspect", image]
+    } else {
+        ["image", "exists", image]
+    };
+    run_timeout(Command::new(runtime).args(args), Duration::from_secs(10))
+        .is_some_and(|output| output.status.success())
 }
 
 fn may_pull() -> bool {
@@ -628,17 +667,199 @@ fn may_pull() -> bool {
     }
 }
 
-fn podman_reachable(runtime: &Path) -> bool {
+fn runtime_reachable(runtime: &Path) -> bool {
     run_timeout(Command::new(runtime).arg("info"), Duration::from_secs(15))
         .is_some_and(|output| output.status.success())
 }
 
+fn runtime_is_docker(runtime: &Path) -> bool {
+    runtime
+        .file_name()
+        .and_then(|name| name.to_str())
+        .is_some_and(|name| {
+            let name = name.to_ascii_lowercase();
+            name == "docker" || name == "docker.exe"
+        })
+}
+
+fn podman_runtime_denied(error: &SandboxError) -> bool {
+    let text = error.to_string();
+    text.contains("aardvark-dns")
+        || text.contains("user scope bus")
+        || text.contains("netavark")
+        || text.contains("holder start failed")
+}
+
+fn campaign_runtime() -> Result<PathBuf, SandboxError> {
+    if let Ok(choice) = std::env::var(env_name("OCI_RUNTIME")) {
+        let choice = choice.trim().to_ascii_lowercase();
+        if choice == "docker" {
+            return find_docker().ok_or_else(|| {
+                SandboxError::FailClosed(
+                    "Docker was requested but the docker client was not found".into(),
+                )
+            });
+        }
+        if choice == "podman" {
+            return find_podman().ok_or_else(|| {
+                SandboxError::FailClosed(
+                    "rootless Podman is required for contained generator execution".into(),
+                )
+            });
+        }
+    }
+    if CAMPAIGN_RUNTIME_DOCKER.load(Ordering::SeqCst) == RUNTIME_DOCKER {
+        return find_docker().ok_or_else(|| {
+            SandboxError::FailClosed(
+                "Docker backup was selected but the docker client was not found".into(),
+            )
+        });
+    }
+    if let Some(podman) = find_podman() {
+        if runtime_reachable(&podman) {
+            return Ok(podman);
+        }
+    }
+    if let Some(docker) = find_docker() {
+        if runtime_reachable(&docker) {
+            CAMPAIGN_RUNTIME_DOCKER.store(RUNTIME_DOCKER, Ordering::SeqCst);
+            return Ok(docker);
+        }
+    }
+    Err(SandboxError::FailClosed(
+        "rootless Podman is required for contained generator execution, and Docker is not reachable"
+            .into(),
+    ))
+}
+
+fn find_docker() -> Option<PathBuf> {
+    if let Ok(explicit) = std::env::var(env_name("DOCKER")) {
+        let path = PathBuf::from(explicit);
+        if path.is_file() {
+            return Some(path);
+        }
+    }
+    which_runtime("docker")
+}
+
+/// Docker Desktop has no aardvark-dns netns. The bridge gateway still answers
+/// until an INPUT drop for that address is installed in the engine VM.
+fn arm_docker_gateway_drop(runtime: &Path, image: &str, inspect_text: &str) -> String {
+    let Some(gateway) =
+        extract_gateway(inspect_text).and_then(|value| value.parse::<IpAddr>().ok())
+    else {
+        return "host gateway drop skipped: inspect has no gateway address".into();
+    };
+    let address = gateway.to_string();
+    let present = docker_iptables(
+        runtime,
+        image,
+        &[
+            "-C".into(),
+            "INPUT".into(),
+            "-d".into(),
+            address.clone(),
+            "-j".into(),
+            "DROP".into(),
+        ],
+    );
+    if present.is_ok() {
+        return format!("host gateway drop installed for {address} (docker)");
+    }
+    match docker_iptables(
+        runtime,
+        image,
+        &[
+            "-I".into(),
+            "INPUT".into(),
+            "-d".into(),
+            address.clone(),
+            "-j".into(),
+            "DROP".into(),
+        ],
+    ) {
+        Ok(()) => format!("host gateway drop installed for {address} (docker)"),
+        Err(reason) => format!("host gateway drop not installed: {reason}"),
+    }
+}
+
+fn remove_docker_gateway_drop(runtime: &Path, network: &str) {
+    let Ok(text) = inspect_internal_network(runtime, network) else {
+        return;
+    };
+    let Some(gateway) = extract_gateway(&text).and_then(|value| value.parse::<IpAddr>().ok())
+    else {
+        return;
+    };
+    let Some(image) = resolve_probe_image(runtime) else {
+        return;
+    };
+    let _ = docker_iptables(
+        runtime,
+        &image,
+        &[
+            "-D".into(),
+            "INPUT".into(),
+            "-d".into(),
+            gateway.to_string(),
+            "-j".into(),
+            "DROP".into(),
+        ],
+    );
+}
+
+fn docker_iptables(runtime: &Path, image: &str, rule: &[String]) -> Result<(), String> {
+    let mut args = vec![
+        "run".to_string(),
+        "--rm".into(),
+        "--privileged".into(),
+        "--pid=host".into(),
+        "--network=host".into(),
+        "--pull=never".into(),
+        image.to_string(),
+        "chroot".into(),
+        "/proc/1/root".into(),
+        "/usr/sbin/iptables-nft".into(),
+    ];
+    args.extend(rule.iter().cloned());
+    let output = run_timeout(Command::new(runtime).args(args), Duration::from_secs(20))
+        .ok_or_else(|| "docker gateway drop timed out".to_string())?;
+    if output.status.success() {
+        return Ok(());
+    }
+    let detail = String::from_utf8_lossy(&output.stderr);
+    let detail = detail.trim();
+    if detail.is_empty() {
+        Err(format!("docker gateway drop exited {}", output.status))
+    } else {
+        Err(format!(
+            "docker gateway drop exited {}: {detail}",
+            output.status
+        ))
+    }
+}
+
 fn cleanup(runtime: &Path, container: &str, network: &str) {
     let _ = Command::new(runtime).args(["rm", "-f", container]).status();
-    remove_gateway_holder(runtime, network);
+    if runtime_is_docker(runtime) {
+        remove_docker_gateway_drop(runtime, network);
+    } else {
+        remove_gateway_holder(runtime, network);
+    }
     let _ = Command::new(runtime)
         .args(["network", "rm", "-f", network])
         .status();
+}
+
+/// `canonicalize` on Windows yields `\\?\C:\...`. Podman's volume parser
+/// special-cases a drive letter and does not special-case that prefix, so the
+/// prefix is removed before the bind string is assembled.
+fn podman_bind_host(path: &Path) -> String {
+    let text = path.display().to_string();
+    if let Some(rest) = text.strip_prefix(r"\\?\UNC\") {
+        return format!(r"\\{rest}");
+    }
+    text.strip_prefix(r"\\?\").unwrap_or(&text).to_string()
 }
 
 fn find_podman() -> Option<PathBuf> {
@@ -648,9 +869,13 @@ fn find_podman() -> Option<PathBuf> {
             return Some(path);
         }
     }
+    which_runtime("podman")
+}
+
+fn which_runtime(binary: &str) -> Option<PathBuf> {
     std::env::var_os("PATH").and_then(|paths| {
         std::env::split_paths(&paths).find_map(|dir| {
-            let plain = dir.join("podman");
+            let plain = dir.join(binary);
             if plain.is_file() {
                 return Some(plain);
             }
@@ -719,6 +944,41 @@ mod tests {
                 "{msg}"
             );
         }
+    }
+
+    #[test]
+    fn docker_client_name_selects_the_backup_runtime() {
+        assert!(runtime_is_docker(Path::new("docker")));
+        assert!(runtime_is_docker(Path::new("docker.exe")));
+        assert!(!runtime_is_docker(Path::new("podman")));
+        assert!(!runtime_is_docker(Path::new(
+            r"C:\Program Files\Podman\podman.exe"
+        )));
+    }
+
+    #[test]
+    fn aardvark_failure_selects_the_docker_backup() {
+        let denied = SandboxError::FailClosed(
+            "holder start failed: aardvark-dns failed to start: user scope bus".into(),
+        );
+        assert!(podman_runtime_denied(&denied));
+        let proved = SandboxError::FailClosed(
+            "campaign network did not prove all five containment dimensions".into(),
+        );
+        assert!(!podman_runtime_denied(&proved));
+    }
+
+    #[test]
+    fn extended_unc_prefix_is_stripped_from_a_podman_bind() {
+        assert_eq!(
+            podman_bind_host(Path::new(r"\\?\C:\work\authz")),
+            r"C:\work\authz"
+        );
+        assert_eq!(
+            podman_bind_host(Path::new(r"\\?\UNC\server\share")),
+            r"\\server\share"
+        );
+        assert_eq!(podman_bind_host(Path::new("/tmp/authz")), "/tmp/authz");
     }
 
     #[test]

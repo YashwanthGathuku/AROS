@@ -7,10 +7,12 @@ explicitly authorized local and sandbox security research. Rust decides
 what may run. Python may suggest a hypothesis. A language model never
 authorizes a tool, never declares a finding, and never opens a target.
 
-This repository is the lab and the control plane for that work. It is
-ready to merge onto `main` as that lab. It is not a `v0.1.0-mvp` release.
-Do not tag until one unwaived campaign executes inside a network whose
-five containment probes are proven together.
+This repository is the lab and the control plane for that work. The lab
+is on `main`. It is not a `v0.1.0-mvp` release. One unwaived `http-idor`
+campaign has run on Docker Desktop, and the engine admitted the generator
+only after that network's five packet probes were proven. That run is
+not the 2026-12-01 rootless Podman proof, and `scripts/acceptance.sh`
+was not re-run for it. Do not tag.
 
 The ledger for every status claim is
 [`docs/BUILD_STATUS.md`](docs/BUILD_STATUS.md). The binding specification
@@ -107,7 +109,7 @@ at E3 with `INDEPENDENT_VERIFIER_UNAVAILABLE`.
 | Declared campaign loader | Built | `aros campaign run --spec FILE --target CHECKOUT` |
 | Bounty scope, hunt order, unsent report draft | Built for local assets | `aros campaign hunt` |
 | Rootless OCI probe and gateway drop | Built and proven once on this host | `crates/aros-sandbox/src/oci.rs`, commit `04725de` |
-| Contained generator execution | Written, not yet entered by an unwaived campaign | `CampaignOciTarget::exec_generator` |
+| Contained generator execution | One unwaived `http-idor` run on Docker Desktop, 2026-12-29 | `CampaignOciTarget::exec_generator` |
 | Operator pages | Static. Not a live console | `ui/index.html`, `board.html`, `provider.html`, `evidence-report.html` |
 | Optional Grok, Bumblebee, Numbat plans | Contracts and fail-closed runners. Binaries were not started | [`docs/EXTERNAL_PROVIDER_INTEGRATIONS.md`](docs/EXTERNAL_PROVIDER_INTEGRATIONS.md) |
 
@@ -268,6 +270,48 @@ pytest passed 32 in 7.93s. Podman printed Go out-of-memory traces during
 `aros-core`; that package still finished 149 passed and 0 failed. No
 campaign entered `exec_generator` during that run.
 
+On 2026-12-29 the generator was entered for a different runtime. Podman
+6.1.0 on `podman-machine-default` refused the holder start: aardvark-dns
+could not connect to the user scope bus. That machine was left stopped.
+The same unwaived command then ran with `AROS_OCI_RUNTIME=docker`:
+
+```
+aros campaign run --spec campaign-loader/classes/http-idor.campaign.json --target fixtures/vulnerable/authz --twin fixtures/patched/authz
+```
+
+No waiver flag was passed. Docker Desktop created each `--internal`
+network. A privileged helper, separate from the generator, installed
+`iptables-nft -I INPUT -d <gateway> -j DROP` inside the engine VM for
+that gateway address only. The generator containers kept
+`--cap-drop=ALL` and `no-new-privileges`. The campaign path then proved
+target reachability, denied external egress, denied DNS bypass, a denied
+host gateway (ping and TCP 80), and denied IPv6. `exec_on_network`
+returns only when all five are proven. The process exited 0.
+
+| Field | Value |
+|---|---|
+| `campaign_id` | `07158290-3f3a-44df-a706-f4aff6aa20ac` |
+| `state` | `RegressionProtected` |
+| `evidence_level` | `E7VariantReattackAndRegression` |
+| `contained` | true |
+| `original_unmodified` | true |
+| `original_digest` | `d1e7f67e01524a5257d148f9c630c7b085ef5fda9eddb9be72326ac2a405b36b` (unchanged after the run) |
+| `independent_reproduced` | true |
+| `twin_holds` | true |
+| `variant_holds` | true |
+| `required_evidence_met` | true |
+| `release_eligible` | true |
+| `limits` | empty |
+| `harness_digest` | `a3fa8866b347a645d234f09ee970e759908799f3da82320ae961839e447e6683` |
+| `ledger_head` | `8573270bfcecf1d503c87e6e91240b02b5fc9b036da69b89a5e9ecea830f182e` |
+| `ledger_events` | 8 |
+| certificate digest | `2288285cfd26bc0ba1372d9755fdd00f1602c05d4255f3b5ef83c6ca9b7d4920` |
+
+Docker Desktop is not rootless Podman. The 2026-12-01 measurement stays
+the rootless Podman record. `v0.1.0-mvp` stays untagged.
+`scripts/acceptance.sh` was not re-run for this campaign. The class file
+requires E2; the run reached E7.
+
 An earlier live-flag run on tree `0fcfad2` exited 1 because gateway
 `10.89.1.1` answered ping. That failure is why the drop exists.
 
@@ -354,43 +398,46 @@ GitHub has still recorded a 0-second push failure with no jobs for that
 file. It is not the Rust or Python job, and it must not rewrite
 `crates/aros-sandbox/src/oci.rs`.
 
-## What merging to main does
+## What is on main
 
-`origin/main` is the AGPL license commit `0437f4d` on top of `6e3f735`.
-`bounty-hunter` contains the lab built after that common ancestor,
-including the same AGPL-3.0-only change, the gateway drop, the bounty
-hunt, the class campaigns, and the verifier lookup fix.
-
-Merging `bounty-hunter` into `main` publishes that lab on the default
-branch. It does not tag `v0.1.0-mvp`. It does not enable public-internet
-targets. It does not mark GitHub CI green. `release/v0.1.0` stays where
-it is until a contained campaign exists.
+`main` includes the lab through the dycrpt pin alignment at `a766444`:
+the AGPL-3.0-only license, the gateway drop, the bounty hunt, the class
+campaigns, the verifier lookup, and the Linux path match. The containment
+section above is the first unwaived generator campaign. That record does
+not tag `v0.1.0-mvp`. It does not enable public-internet targets. It does
+not mark GitHub CI green. `release/v0.1.0` stays where it is.
 
 ## Still open
 
-1. One unwaived campaign through `CampaignOciTarget::exec_generator`, on a
-   toolchain the container image can reproduce. The candidate is
-   `http-idor` against `fixtures/vulnerable/authz` with twin
-   `fixtures/patched/authz`. `contained` must be true and the original
-   digest must be unchanged. Podman has to be up for that run. It was left
-   stopped.
+1. Rootless Podman campaign execution. On 2026-12-29 the machine denied
+   the holder start because aardvark-dns could not reach the user bus.
+   That path is on hold. The unwaived `http-idor` run that did finish
+   used Docker Desktop. Its certificate is in the containment section.
+   `contained` is true and the original digest is unchanged. That run is
+   not a rootless Podman proof.
 2. The dycrpt pin cannot take that path until the toolchain is a Linux
    triple. Do not vendor a toolchain or open egress to paint it green.
 3. Hour-scale coverage, after a contained run of untrusted bytes.
 4. The remaining 62 MST-wi relations, each with a discriminating pair.
 5. A host `numbat` binary. The argv stays `collect --addr 127.0.0.1:4318`.
    The correlation id stays off argv. `Get-Command numbat` was absent.
-6. A green GitHub `cargo test --workspace` on the verifier fix.
-7. `v0.1.0-mvp` stays blocked until item 1 is true.
+6. A green GitHub `cargo test --workspace` on the verifier fix. Run
+   `52621839436` failed before that fix. The run after `a766444` was not
+   observed.
+7. `v0.1.0-mvp` stays blocked. The Docker Desktop certificate is
+   release-eligible for that one campaign. The tag still requires
+   `scripts/acceptance.sh` on this tree, and this run does not replace
+   the 2026-12-01 rootless Podman measurement. Do not tag.
 
 Left later on purpose: gVisor, Firecracker, paid cloud inference as a
 requirement, a large historical corpus, a live web console, and public
 internet targets.
 
-The ordered note is
-[Next steps](docs/research/session-2026-11-10.md#next-steps). The build
-ledger is [`docs/BUILD_STATUS.md`](docs/BUILD_STATUS.md). The plan is
-[`docs/IMPLEMENTATION_PLAN.md`](docs/IMPLEMENTATION_PLAN.md).
+The 2026-11-10 ordered note is
+[Next steps](docs/research/session-2026-11-10.md#next-steps). The
+`http-idor` campaign in the containment section is later than that note.
+The build ledger is [`docs/BUILD_STATUS.md`](docs/BUILD_STATUS.md). The
+plan is [`docs/IMPLEMENTATION_PLAN.md`](docs/IMPLEMENTATION_PLAN.md).
 
 ## Relation to Claude-BugHunter
 
